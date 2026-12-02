@@ -2,7 +2,7 @@
 
 # PhreakScript
 # (C) 2021-2026 Naveen Albert, PhreakNet, and others - https://github.com/InterLinked1/phreakscript ; https://portal.phreaknet.org ; https://docs.phreaknet.org
-# v1.4.0 (2026-10-10)
+# v1.4.1 (2026-12-02)
 
 # Setup (as root):
 # cd /usr/local/src
@@ -13,6 +13,7 @@
 # phreaknet install
 
 ## Begin Change Log:
+# 2026-12-02 1.4.1 Add compilation fixes for newer platforms
 # 2026-10-10 1.4.0 Use updated pubsub patches (res_pjsip_device_features, res_pjsip_sca)
 # 2026-01-08 1.3.2 Run bootstrap.sh if needed
 # 2025-09-22 1.3.1 Improve script portability
@@ -440,6 +441,13 @@ if ! which "which" > /dev/null; then
 	elif [ "$PAC_MAN" = "yum" ]; then
 		install_package "which"
 	elif [ "$PAC_MAN" = "pacman" ]; then
+		# If the keyring needed to install packages isn't present, install it first or any package installations will fail
+		if [ ! -f /etc/pacman.d/gnupg/pubring.gpg ] ; then
+			pacman-key --init
+			pacman-key --populate archlinux
+			pacman -Sy --noconfirm archlinux-keyring
+		fi
+
 		install_package "which"
 	elif [ "$PAC_MAN" = "apk" ]; then
 		install_package "apk"
@@ -2318,6 +2326,7 @@ get_dahlin_source() {
 
 	# Not yet merged
 	dahlin_apply_pr 114 # umh.h include, needed explicitly for newer kernels
+	dahlin_apply_pr 116 # Removal of proc_read and proc_write from kernel
 
 	# Merged into master
 	# This is a two-parter: the first patch is needed for the second one to apply
@@ -3045,13 +3054,16 @@ phreak_patches() {
 	fi
 
 	## Merged, not yet in a release version (use asterisk_pr_if, e.g. asterisk_pr_if 1234 220400 210900 201400)
-	asterisk_pr_if 2196 230700 221300 202300 # Make hashtab function arguments const
-	asterisk_pr_if 2174 230700 221300 202300 # res_manager_devicestate: Add AMI actions to set device/mailbox states
-	asterisk_pr_if 2199 230700 221300 202300 # app_mixmonitor: Abort if ast_writefile fails
-	asterisk_pr_if 2208 230700 221300 202300 # chan_iax2: Avoid spurious DP cache warning
-	asterisk_pr_if 2214 230700 221300 202300 # res_pjsip_publish_asterisk: Add explicit dependency on res_pjsip_session
+	asterisk_pr_if 2196 240100 230700 221300 202300 # Make hashtab function arguments const
+	asterisk_pr_if 2174 240100 230700 221300 202300 # res_manager_devicestate: Add AMI actions to set device/mailbox states
+	asterisk_pr_if 2199 240100 230700 221300 202300 # app_mixmonitor: Abort if ast_writefile fails
+	asterisk_pr_if 2208 240100 230700 221300 202300 # chan_iax2: Avoid spurious DP cache warning
+	asterisk_pr_if 2214 240100 230700 221300 202300 # res_pjsip_publish_asterisk: Add explicit dependency on res_pjsip_session
+	asterisk_pr_if 2162 240100 230700 221300 202300 # Fix build of bundled libpjsip with OpenSSL 4.x
+	asterisk_pr_if 2307 240100 230700 221300 202300 # OpenSSL 4.x updates
 
 	## Unmerged patches: remove or switch to asterisk_pr_if once merged (hopefully soon)
+	asterisk_pr_unconditional 2371 # res_stir_shaken: Compilation fix for OpenSSL 4.1
 	asterisk_pr_unconditional 1504 # func_channel: Allow manually changing audio format during a call
 
 	asterisk_pr_unconditional 2149 # file.c: Prevent duplicate recording attempts
