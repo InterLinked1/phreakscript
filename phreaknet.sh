@@ -199,8 +199,8 @@ AST_SOURCE_PARENT_DIR="/usr/src"
 # Script environment variables
 AST_ALT_VER=""
 AST_MIN_PREFERRED_VER=20
-AST_DEFAULT_MAJOR_VER=22
-AST_NEXT_MAJOR_VER=24
+AST_DEFAULT_MAJOR_VER=24
+AST_NEXT_MAJOR_VER=25
 AST_MAJOR_VER=$AST_DEFAULT_MAJOR_VER
 AST_MM_VER=0
 AST_SOURCE_NAME="asterisk-${AST_DEFAULT_MAJOR_VER}-current"
@@ -1198,10 +1198,14 @@ download_github_file() { # $1 = repo, e.g. asterisk/asterisk, $2 = branch, $3 = 
 	fi
 }
 
-apply_github_patch_file() { # $1 = repo, e.g. asterisk/asterisk, $2 = branch, $3 = file, $4 = destination file (default: same as $3)
+apply_github_patch_file() { # $1 = repo, e.g. asterisk/asterisk, $2 = branch, $3 = file, $4 = destination file (default: same as $3), $5 = # of lines from file to use
 	download_github_file "$1" "$2" "$3" "$4"
 	if [ $? -ne 0 ]; then
 		die "Failed to download patch: $3"
+	fi
+	if [ "$5" != "" ]; then
+		head -n $5 "$4" > "$4.trunc"
+		mv "$4.trunc" "$4"
 	fi
 	patch -p1 < "$4"
 	if [ $? -ne 0 ]; then
@@ -3061,9 +3065,9 @@ phreak_patches() {
 	asterisk_pr_if 2214 240100 230700 221300 202300 # res_pjsip_publish_asterisk: Add explicit dependency on res_pjsip_session
 	asterisk_pr_if 2162 240100 230700 221300 202300 # Fix build of bundled libpjsip with OpenSSL 4.x
 	asterisk_pr_if 2307 240100 230700 221300 202300 # OpenSSL 4.x updates
+	asterisk_pr_if 2371 240100 230700 221300 202300 # res_stir_shaken: Compilation fix for OpenSSL 4.1
 
 	## Unmerged patches: remove or switch to asterisk_pr_if once merged (hopefully soon)
-	asterisk_pr_unconditional 2371 # res_stir_shaken: Compilation fix for OpenSSL 4.1
 	asterisk_pr_unconditional 1504 # func_channel: Allow manually changing audio format during a call
 
 	asterisk_pr_unconditional 2149 # file.c: Prevent duplicate recording attempts
@@ -3672,7 +3676,11 @@ get_ast_source() {
 	if [ "$PAC_MAN" = "apk" ]; then
 		apply_github_patch_file "alpinelinux/aports" "master" "main/asterisk/10-musl-mutex-init.patch" "10-musl-mutex-init.patch"
 		apply_github_patch_file "alpinelinux/aports" "master" "main/asterisk/20-musl-astmm-fix.patch" "20-musl-astmm-fix.patch"
-		apply_github_patch_file "alpinelinux/aports" "master" "main/asterisk/40-asterisk-cdefs.patch" "40-asterisk-cdefs.patch"
+		if [ $AST_MAJOR_VER -ge 23 ]; then
+			apply_github_patch_file "alpinelinux/aports" "master" "main/asterisk/40-asterisk-cdefs.patch" "40-asterisk-cdefs.patch" 12
+		else
+			apply_github_patch_file "alpinelinux/aports" "master" "main/asterisk/40-asterisk-cdefs.patch" "40-asterisk-cdefs.patch"
+		fi
 		apply_github_patch_file "alpinelinux/aports" "master" "main/asterisk/41-asterisk-ALLPERMS.patch" "41-asterisk-ALLPERMS.patch"
 	fi
 }

@@ -4,7 +4,7 @@
 
 PhreakScript installs:
 
-- Asterisk 22.12.0 (latest LTS release[1] of Asterisk)
+- Asterisk 24.0.0 (latest LTS release[1] of Asterisk)
 - DAHDI Linux 3.4.0 (with optional DAHDI install flag)
 - DAHDI Tools 3.4.0 (with optional DAHDI install flag)
 - wanpipe 7.0.38 (with optional wanpipe install flag)
@@ -137,7 +137,7 @@ PhreakScript is also useful for:
 > [!NOTE]
 > [1] Currently, PhreakScript installs the latest LTS version of Asterisk. However,
     when a standard release is the most recent release, it may be installed by default.
-    To install a specific major version, you can specify it explicitly e.g. `--version=22`.
+    To install a specific major version, you can specify it explicitly e.g. `--version=24`.
 
 > [!NOTE]
 > PhreakScript is primarily an automation tool, but it also adds a significant amount of functionality to Asterisk beyond what is available upstream, making it a superset of "vanilla Asterisk". We aim to upstream our patches whenever practical; in fact, we are among the most active and frequent contributors to the Asterisk and DAHDI projects. This repository includes enhancements that are not available upstream as well as those that may be in the future but are not currently. A list of upstreamed Asterisk patches can be found at https://phreaknet.org/changes
