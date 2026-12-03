@@ -269,6 +269,16 @@ jobs:
            cd $GITHUB_WORKSPACE
            ./phreaknet.sh make
            GIT_REPO_PATH=${GITHUB_WORKSPACE} KSRC=/usr/src/linux-next phreaknet dahdi --drivers
+  ubuntu-26-arm:
+    runs-on: ubuntu-26.04-arm
+    name: Ubuntu 26.04 ARM
+    steps:
+     - name: Checkout
+       uses: actions/checkout@v6
+     - name: Build DAHDI and Asterisk
+       run: |
+          sudo ./phreaknet.sh make
+          sudo GIT_REPO_PATH=${{ github.workspace }} phreaknet install --fast --dahdi --drivers --disable-vpmadt032 --devmode --sip
   ubuntu-26:
     runs-on: ubuntu-24.04
     name: Ubuntu 26.04
