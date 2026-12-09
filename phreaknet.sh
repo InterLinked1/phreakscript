@@ -3101,6 +3101,7 @@ phreak_patches() {
 		git_patch "ast_rtoutpulsing_core.diff"
 		git_patch "ast_rtoutpulsing_funcs.diff"
 		git_patch "ast_rtoutpulsing_channels.diff"
+		git_patch "ast_rtoutpulsing_apps.diff"
 		git_patch "ast_rtoutpulsing2.diff" # chan_dahdi: add rtoutpulsing
 	fi
 

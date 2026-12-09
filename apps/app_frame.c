@@ -76,6 +76,7 @@
 					<enum name = "CONGESTION" />
 					<enum name = "FLASH" />
 					<enum name = "WINK" />
+					<enum name = "PULSE" />
 					<enum name = "PROGRESS" />
 					<enum name = "PROCEEDING" />
 					<enum name = "HOLD" />
@@ -155,6 +156,7 @@
 					<enum name = "OFFHOOK" />
 					<enum name = "FLASH" />
 					<enum name = "WINK" />
+					<enum name = "PULSE" />
 					<enum name = "HOLD" />
 					<enum name = "UNHOLD" />
 				</enumlist>
@@ -208,6 +210,7 @@ static struct {
 	{ AST_CONTROL_CONGESTION,   "CONGESTION" },
 	{ AST_CONTROL_FLASH,   "FLASH" },
 	{ AST_CONTROL_WINK,   "WINK" },
+	{ AST_CONTROL_PULSE,  "PULSE" },
 	{ AST_CONTROL_PROGRESS,   "PROGRESS" },
 	{ AST_CONTROL_PROCEEDING,   "PROCEEDING" },
 	{ AST_CONTROL_HOLD,   "HOLD" },

@@ -1,0 +1,15 @@
+diff --git a/apps/app_dial.c b/apps/app_dial.c
+index e3b051e389..f855219fb7 100644
+--- a/apps/app_dial.c
++++ b/apps/app_dial.c
+@@ -1906,6 +1906,10 @@ static struct ast_channel *wait_for_answer(struct ast_channel *in,
+ 						ast_verb(3, "Hook flash on %s\n", ast_channel_name(o->chan));
+ 						ast_indicate(o->chan, AST_CONTROL_FLASH);
+ 						break;
++					case AST_CONTROL_PULSE:
++						ast_verb(5, "Dial pulse on %s\n", ast_channel_name(o->chan));
++						ast_indicate(o->chan, AST_CONTROL_PULSE);
++						break;
+ 					case AST_CONTROL_VIDUPDATE:
+ 					case AST_CONTROL_SRCUPDATE:
+ 					case AST_CONTROL_SRCCHANGE:
