@@ -700,7 +700,7 @@ static int verify_log(struct ast_channel *chan, char *level, char *msg)
 	return 0;
 }
 
-static int verify_curl(struct ast_channel *chan, struct ast_str *buf, char *url)
+static int verify_curl(struct ast_channel *chan, struct ast_str **buf, char *url)
 {
 	CURL **curl;
 	char curl_errbuf[CURL_ERROR_SIZE + 1];
@@ -712,7 +712,7 @@ static int verify_curl(struct ast_channel *chan, struct ast_str *buf, char *url)
 		return -1;
 	}
 
-	if (!buf) {
+	if (!buf || !*buf) {
 		ast_log(LOG_WARNING, "Failed to allocate buffer\n");
 		return -1;
 	}
@@ -725,7 +725,7 @@ static int verify_curl(struct ast_channel *chan, struct ast_str *buf, char *url)
 	curl_easy_setopt(curl, CURLOPT_TIMEOUT, curltimeout);
 	curl_easy_setopt(curl, CURLOPT_USERAGENT, AST_CURL_USER_AGENT);
 	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_write_string_callback);
-	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buf);
+	curl_easy_setopt(curl, CURLOPT_WRITEDATA, buf);
 	curl_easy_setopt(curl, CURLOPT_URL, url);
 	curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, curl_errbuf);
 
@@ -742,10 +742,10 @@ static int verify_curl(struct ast_channel *chan, struct ast_str *buf, char *url)
 	curl_easy_cleanup(curl);
 	ast_autoservice_stop(chan);
 
-	if (!ast_str_buffer(buf)) {
+	if (!ast_str_buffer(*buf)) {
 		return -1;
 	}
-	if (ast_str_strlen(buf) < 1) { /* didn't get anything back? */
+	if (ast_str_strlen(*buf) < 1) { /* didn't get anything back? */
 		return -1;
 	}
 
@@ -765,7 +765,7 @@ static void verify_set_var(struct ast_channel *chan, char *vname, char *vvalue)
 	pbx_builtin_setvar_helper(chan, vname, vvalue);
 }
 
-static int resolve_verify_request(struct ast_channel *chan, char *url, struct ast_str *strbuf, int curl, char *varg1)
+static int resolve_verify_request(struct ast_channel *chan, char *url, struct ast_str **strbuf, int curl, char *varg1)
 {
 	char substituted[SUB_BUFLEN];
 
@@ -781,7 +781,7 @@ static int resolve_verify_request(struct ast_channel *chan, char *url, struct as
 			ast_debug(1, "curl failed\n");
 			return -1;
 		}
-		ast_debug(1, "curl result is: %s\n", ast_str_buffer(strbuf));
+		ast_debug(1, "curl result is: %s\n", ast_str_buffer(*strbuf));
 	} else { /* ENUM */
 		int res;
 		AST_DECLARE_APP_ARGS(args,
@@ -829,16 +829,16 @@ static int resolve_verify_request(struct ast_channel *chan, char *url, struct as
 		ast_debug(1, "ENUM lookup: %s\n", dest);
 		p = strchr(dest, ':');
 		if (p && strcasecmp(tech, "ALL") && !strchr(args.options, 'u')) {
-			ast_str_set(&strbuf, 0, "%s", p + 1);
+			ast_str_set(strbuf, 0, "%s", p + 1);
 		} else {
-			ast_str_set(&strbuf, 0, "%s", dest);
+			ast_str_set(strbuf, 0, "%s", dest);
 		}
 	}
 	return 0;
 }
 
 /* simplified and modified version of parse_dial_string from chan_iax2.c */
-static void parse_iax2_dial_string(char *data, struct ast_str *strbuf)
+static void parse_iax2_dial_string(char *data, struct ast_str **strbuf)
 {
 	char *exten = NULL, *username = NULL, *secret = NULL, *context = NULL, *peer = NULL, *port = NULL;
 
@@ -866,7 +866,7 @@ static void parse_iax2_dial_string(char *data, struct ast_str *strbuf)
 	peer = strsep(&data, ":");
 	port = data;
 	ast_debug(1, "Peer: %s, Port: %s, Username: %s, Secret: %s, Context: %s, Exten: %s\n", peer, port, username, secret, context, exten); /* no need for outkey */
-	ast_str_set(&strbuf, 0, "%s", peer); /* piggyback of this ast_str, cause why not? */
+	ast_str_set(strbuf, 0, "%s", peer); /* piggyback of this ast_str, cause why not? */
 }
 
 /* based on https://www.binarytides.com/hostname-to-ip-address-c-sockets-linux/ */
@@ -938,7 +938,7 @@ static int is_private_ipv4(char *ip)
 	return 0;
 }
 
-static void assign_vars(struct ast_channel *chan, struct ast_str *strbuf, char *vars)
+static void assign_vars(struct ast_channel *chan, struct ast_str **strbuf, char *vars)
 {
 	char *var, *tmp = vars;
 
@@ -953,10 +953,10 @@ static void assign_vars(struct ast_channel *chan, struct ast_str *strbuf, char *
 			ast_log(LOG_WARNING, "Missing variable in assignment: %s=%s\n", newvar, oldvar);
 			continue;
 		}
-		ast_str_substitute_variables(&strbuf, 0, chan, oldvar); /* we don't actually know how big this will be, so use this instead of pbx_substitute_variables_helper */
-		ast_debug(1, "Making variable assignment: %s = %s (%s)\n", newvar, oldvar, ast_str_buffer(strbuf));
-		pbx_builtin_setvar_helper(chan, newvar, ast_str_buffer(strbuf));
-		ast_str_reset(strbuf);
+		ast_str_substitute_variables(strbuf, 0, chan, oldvar); /* we don't actually know how big this will be, so use this instead of pbx_substitute_variables_helper */
+		ast_debug(1, "Making variable assignment: %s = %s (%s)\n", newvar, oldvar, ast_str_buffer(*strbuf));
+		pbx_builtin_setvar_helper(chan, newvar, ast_str_buffer(*strbuf));
+		ast_str_reset(*strbuf);
 	}
 }
 
@@ -1312,7 +1312,7 @@ static int verify_exec(struct ast_channel *chan, const char *data)
 			ast_log(LOG_WARNING, "Request method %s is incompatible with verification method %s\n", "direct", "enum");
 			return -1;
 		}
-		if (!resolve_verify_request(chan, verifyrequest, strbuf, curl, callerid)) {
+		if (!resolve_verify_request(chan, verifyrequest, &strbuf, curl, callerid)) {
 			vresult = ast_str_buffer(strbuf);
 			if (*code_good && !strncmp(code_good, vresult, strlen(code_good))) { /* if the result starts with the code_good value, then it's a success. There could be other stuff afterwards. */
 				success = 1;
@@ -1442,7 +1442,7 @@ static int verify_exec(struct ast_channel *chan, const char *data)
 			} else if (!*via) {
 				ast_log(LOG_WARNING, "Token '%s' is present, but missing via_remote_var in configuration\n", token);
 			} else {
-				if (resolve_verify_request(chan, validatetokenrequest, strbuf, curl, NULL)) { /* this number is probably not valid on anything, anywhere */
+				if (resolve_verify_request(chan, validatetokenrequest, &strbuf, curl, NULL)) { /* this number is probably not valid on anything, anywhere */
 					ast_log(LOG_WARNING, "Token verification failed, proceeding with regular verification\n");
 				}
 				if (!strcmp(via, ast_str_buffer(strbuf))) { /* token must return the same value that via_remote_var contains */
@@ -1465,7 +1465,7 @@ static int verify_exec(struct ast_channel *chan, const char *data)
 		}
 
 		ast_debug(1, "Verifying call against '%s' (%s)\n", viaverify ? via : callerid, viaverify ? "indirect" : "direct");
-		if (resolve_verify_request(chan, verifyrequest, strbuf, curl, viaverify ? via : callerid)) {
+		if (resolve_verify_request(chan, verifyrequest, &strbuf, curl, viaverify ? via : callerid)) {
 			goto fail;
 		}
 		dialstring = ast_strdupa(ast_str_buffer(strbuf));
@@ -1474,13 +1474,13 @@ static int verify_exec(struct ast_channel *chan, const char *data)
 		if (sanitychecks) {
 			char *nonumber, *invalidnumber;
 			/* Check that the calling number is not simply blatantly stupid */
-			if (resolve_verify_request(chan, verifyrequest, strbuf, curl, "")) {
+			if (resolve_verify_request(chan, verifyrequest, &strbuf, curl, "")) {
 				goto fail;
 			}
 			nonumber = ast_strdupa(ast_str_buffer(strbuf)); /* strdupa required since we'll overwrite strbuf */
 			ast_str_reset(strbuf);
 
-			if (resolve_verify_request(chan, verifyrequest, strbuf, curl, "0123456789876543210")) { /* this number is probably not valid on anything, anywhere */
+			if (resolve_verify_request(chan, verifyrequest, &strbuf, curl, "0123456789876543210")) { /* this number is probably not valid on anything, anywhere */
 				goto fail;
 			}
 			invalidnumber = ast_strdupa(ast_str_buffer(strbuf));
@@ -1504,7 +1504,7 @@ static int verify_exec(struct ast_channel *chan, const char *data)
 		if (!*dialstring) {
 			goto fail; /* call came from a number we can't call back, so abort now */
 		}
-		parse_iax2_dial_string(dialstring, strbuf); /* this is a destructive operation on dialstring, but we don't need it anymore so no need for ast_strdupa */
+		parse_iax2_dial_string(dialstring, &strbuf); /* this is a destructive operation on dialstring, but we don't need it anymore so no need for ast_strdupa */
 		peer = ast_strdupa(ast_str_buffer(strbuf));
 		ast_debug(1, "Calling host is '%s'\n", peer);
 		ast_str_reset(strbuf);
@@ -1582,7 +1582,7 @@ done:
 	}
 
 	if (*setinvars) {
-		assign_vars(chan, strbuf, setinvars);
+		assign_vars(chan, &strbuf, setinvars);
 	}
 
 	/* process custom logging. Caller could hang up before the announcement plays. So if instructed to log, do it now. Plus, use strbuf while we've still got it. */
@@ -1602,7 +1602,7 @@ done:
 		char substituted[SUB_BUFLEN];
 
 		pbx_substitute_variables_helper(chan, blacklist_endpoint, substituted, sizeof(substituted) - 1);
-		if (verify_curl(chan, strbuf, substituted)) {
+		if (verify_curl(chan, &strbuf, substituted)) {
 			ast_debug(1, "Failed to check blacklist for number '%s', %s (%s)\n", callerid, blacklist_failopen ? "accepting" : "rejecting", ast_str_buffer(strbuf));
 		} else {
 			float blacklistfloat;
@@ -1790,7 +1790,7 @@ static int outverify_exec(struct ast_channel *chan, const char *data)
 		}
 
 		pbx_substitute_variables_helper(chan, obtaintokenrequest, substituted, sizeof(substituted) - 1);
-		if (verify_curl(chan, strbuf, substituted)) {
+		if (verify_curl(chan, &strbuf, substituted)) {
 			ast_log(LOG_WARNING, "Failed to obtain verification token. This call may not succeed.\n");
 			pbx_builtin_setvar_helper(chan, "OUTVERIFYSTATUS", "FAILURE");
 			success = 0;
@@ -1852,7 +1852,7 @@ static int outverify_exec(struct ast_channel *chan, const char *data)
 
 			lookup = ast_strdupa(args.lookup);
 
-			parse_iax2_dial_string(lookup, strbuf); /* get the host */
+			parse_iax2_dial_string(lookup, &strbuf); /* get the host */
 			peer = ast_strdupa(ast_str_buffer(strbuf));
 			if (hostname_to_ip(chan, peer, ip)) { /* yes, this works with both hostnames and IP addresses, so just try to resolve everything */
 				ast_debug(1, "Failed to resolve hostname '%s'\n", peer);
@@ -1885,7 +1885,7 @@ static int outverify_exec(struct ast_channel *chan, const char *data)
 		}
 
 		if (*setoutvars) {
-			assign_vars(chan, strbuf, setoutvars);
+			assign_vars(chan, &strbuf, setoutvars);
 		}
 		ast_free(strbuf);
 	}
