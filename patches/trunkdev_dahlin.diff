@@ -1,0 +1,80 @@
+--- patches/trunkdev_dahlin.patch.orig	2026-12-13 23:29:14.310142205 -0500
++++ patches/trunkdev_dahlin.patch	2026-12-14 00:29:12.801971506 -0500
+@@ -41,20 +41,17 @@
+ index 3332bf6..c3ec58e 100644
+ --- a/drivers/dahdi/Kbuild
+ +++ b/drivers/dahdi/Kbuild
+-@@ -6,6 +6,8 @@ obj-$(DAHDI_BUILD_ALL)$(CONFIG_DAHDI_DYNAMIC_ETH)	+= dahdi_dynamic_eth.o
++@@ -6,3 +6,5 @@ obj-$(DAHDI_BUILD_ALL)$(CONFIG_DAHDI_DYNAMIC_ETH)	+= dahdi_dynamic_eth.o
+  obj-$(DAHDI_BUILD_ALL)$(CONFIG_DAHDI_DYNAMIC_ETHMF)	+= dahdi_dynamic_ethmf.o
+  obj-$(DAHDI_BUILD_ALL)$(CONFIG_DAHDI_TRANSCODE)		+= dahdi_transcode.o
+- 
+-+obj-$(DAHDI_BUILD_ALL)$(CONFIG_DAHDI_TRUNKDEV)		+= trunkdev/
+ +
+- ifdef CONFIG_USB
+- obj-$(DAHDI_BUILD_ALL)$(CONFIG_DAHDI_ICE1USB)		+= icE1usb/
+- endif
+++obj-$(DAHDI_BUILD_ALL)$(CONFIG_DAHDI_TRUNKDEV)		+= trunkdev/
++ 
+ diff --git a/drivers/dahdi/Kconfig b/drivers/dahdi/Kconfig
+ index e8f33b0..14c49bd 100644
+ --- a/drivers/dahdi/Kconfig
+ +++ b/drivers/dahdi/Kconfig
+-@@ -262,6 +262,24 @@ config DAHDI_ICE1USB
++@@ -262,6 +262,24 @@ config DAHDI_WCTE11XP
+  
+  	  If unsure, say Y.
+  
+@@ -333,7 +330,7 @@
+ index 0000000..af02811
+ --- /dev/null
+ +++ b/drivers/dahdi/trunkdev/frame_fifo.h
+-@@ -0,0 +1,56 @@
++@@ -0,0 +1,58 @@
+ +#pragma once
+ +
+ +#include <linux/spinlock.h>
+@@ -352,6 +349,8 @@
+ +	uint8_t buf[BYTES_PER_FRAME * FRAMES_PER_FIFO];
+ +};
+ +
+++void fifo_dump(struct frame_fifo *fifo);
+++
+ +void frame_fifo_init(struct frame_fifo *fifo, unsigned int threshold,
+ +		     void (*threshold_cb)(struct frame_fifo *fifo, unsigned int frames, void *priv),
+ +		     void *priv);
+@@ -395,7 +394,7 @@
+ index 0000000..8375c86
+ --- /dev/null
+ +++ b/drivers/dahdi/trunkdev/trunkdev.c
+-@@ -0,0 +1,607 @@
++@@ -0,0 +1,608 @@
+ +/* DAHDI Virtual Trunk device driver.
+ + * (C) 2022 by Harald Welte <laforge@osmocom.org>
+ + * for Osmocom retronetworking project
+@@ -428,6 +427,7 @@
+ +#include <linux/kmod.h>
+ +#include <linux/wait.h>
+ +#include <linux/spinlock.h>
+++#include <linux/slab.h>
+ +
+ +#include <dahdi/kernel.h>
+ +
+@@ -547,7 +547,7 @@
+ +static int td_d_startup(struct file *file, struct dahdi_span *span)
+ +{
+ +	struct dahdi_trunkdev *td = container_of(span, struct dahdi_trunkdev, dahdi.span);
+-+	/* TODO: set alarms if trunkdev not open? */
+++	(void) td; /* TODO: set alarms if trunkdev not open? */
+ +	return 0;
+ +}
+ +
+@@ -555,7 +555,7 @@
+ +static int td_d_shutdown(struct dahdi_span *span)
+ +{
+ +	struct dahdi_trunkdev *td = container_of(span, struct dahdi_trunkdev, dahdi.span);
+-+	/* TODO: should trunkdev continue to read/write even if the dahdi side is shutdown */
+++	(void) td; /* TODO: should trunkdev continue to read/write even if the dahdi side is shutdown */
+ +	return 0;
+ +}
+ +

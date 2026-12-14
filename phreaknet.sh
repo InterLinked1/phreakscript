@@ -536,7 +536,7 @@ phreakscript_info() {
 }
 
 if [ "$1" = "commandlist" ]; then
-	echo "about help version examples info wizard make man mancached install source experimental dahdi odbc installts fail2ban apiban freepbx pulsar sounds boilerplate-sounds ulaw remsil uninstall uninstall-all bconfig config keygen keyperms update astpr patch genpatch alembic freedisk topdir topdisk enable-swap disable-swap start restart stop kill forcerestart ban applist funclist dialplanfiles validate trace paste iaxping pcap pcaps sngrep enable-backtraces backtrace backtrace-only rundump threads reftrace valgrind cppcheck docverify runtests runtest stresstest ccache fullpatch docgen mkdocs pubdocs edit"
+	echo "about help version examples info wizard make man mancached install source experimental dahdi wanpipe e1d confighz g72x odbc installts fail2ban apiban freepbx pulsar sounds boilerplate-sounds ulaw remsil uninstall uninstall-all bconfig config keygen keyperms update astpr patch genpatch alembic freedisk topdir topdisk enable-swap disable-swap start restart stop kill forcerestart ban applist funclist dialplanfiles validate trace paste iaxping pcap pcaps sngrep enable-backtraces backtrace backtrace-only rundump threads reftrace valgrind cppcheck docverify runtests runtest stresstest ccache fullpatch docgen mkdocs pubdocs edit"
 	exit 0
 fi
 
@@ -562,6 +562,7 @@ Commands:
    offline            Prepare offline installation source for disconnected environments
    experimental       Add experimental features to an existing Asterisk source
    dahdi              Install or upgrade PhreakNet-enhanced DAHDI
+   e1d                Install Osmocom osmo-e1d (for TDMoIP)
    wanpipe            Install wanpipe
    confighz           Build kernel with CONFIG_HZ set to 1000 Hz (can resolve timing-related issues, e.g. dial pulsing esp. with wanpipe)
    g72x               Add G.723.1/G.729 support to an existing installation
@@ -1698,8 +1699,8 @@ git_patch() {
 	rm "/tmp/$1"
 }
 
-# Same as git_patch, but tolerate patches with less context than usual
-git_patch_c2() {
+# Same as git_patch, but tolerate patches with less context than usual ($2 = context level)
+git_patch_context() {
 	printf "Applying git patch: %s\n" "$1"
 	if [ "$GIT_REPO_PATH" = "" ]; then
 		die "Variable GIT_REPO_PATH is empty... bug!"
@@ -1708,7 +1709,7 @@ git_patch_c2() {
 	if [ $? -ne 0 ]; then
 		die "File $GIT_REPO_PATH/patches/$1 does not exist"
 	fi
-	git apply -C2 "/tmp/$1"
+	git apply -C$2 "/tmp/$1"
 	if [ $? -ne 0 ]; then
 		die "Failed to apply git patch $1 - this should be reported..."
 	fi
@@ -2337,6 +2338,20 @@ get_dahlin_source() {
 	dahlin_apply_pr 105 # Also handle renamed from_timer function for RHEL
 	dahlin_apply_pr 106 # Add wrapper for renamed from_timer function
 
+	# Not yet merged
+	dahlin_apply_pr 118 # dahdi_dynamic: Fix inaccurate log message and missing DAHDI_DYNAMIC_CHANS
+
+	# Osmocom TDMoIP patches
+	# trunkdev_dahlin.diff is the diff required to produce trunkdev_dahlin.patch
+	# In retronetworking/dahdi-linux (https://gitea.osmocom.org/retronetworking/dahdi-linux):
+	#    git format-patch 56efa6d4a79519b344dfd6bfa22168d54d2b6f40^..db5006824b05e17a53838321a4fe411be03d7dea --stdout > patches/trunkdev_dahlin.patch.orig
+	#      (Note that patches/trunkdev_dahlin.patch.orig is not present in this repository because it can be reconstructed easily.)
+	# trunkdev_dahlin.diff contains the changes needed to produce trunkdev_dahlin.patch, used below (mainly changes to the context to play nice with a more vanilla dahdi-linux):
+	#    diff -u patches/trunkdev_dahlin.patch.orig patches/trunkdev_dahlin.patch > patches/trunkdev_dahlin.diff
+	#   If the upstream trunkdev ever changes, these steps could be used to create the normalized patch again.
+	#   (Also, it shows what is different between the original patches and the modified patches used here.)
+	git_patch_context "trunkdev_dahlin.patch" 0 # yeah, unfortunately we need -C0 to apply this
+
 	# See https://github.com/asterisk/dahdi-linux/issues/97
 	# Sangoma needs to recreate the binary, until they do that, this driver is unusable on newer kernels
 	# and the target must be disabled to build the rest of DAHDI Linux.
@@ -2364,7 +2379,7 @@ get_dahlin_source() {
 			git_patch "hearpulsing-dahlin.diff"
 		fi
 		if [ "$REVERTIVE_PULSING" = "1" ]; then
-			git_patch_c2 "rp_dahlin.diff"
+			git_patch_context "rp_dahlin.diff" 2
 		fi
 
 		if [ "$EMPULSE" = "1" ]; then
@@ -2385,6 +2400,9 @@ get_dahtool_source() {
 	# Merged in master, but not yet in a current release
 	dahtool_apply_pr 22 # PR 22 (dahdi_cfg: fix truncation warning)
 	dahtool_apply_pr 23 # PR 23 (xpp/echo_loader.c: static get_ver)
+
+	# Osmocom TDMoIP patches
+	git_patch "trunkdev_dahtool.patch"
 
 	# New Features
 	if [ "$EXTRA_FEATURES" = "1" ]; then
@@ -3038,7 +3056,7 @@ phreak_patches() {
 		git_patch "hearpulsing-ast.diff"
 	fi
 	if [ "$REVERTIVE_PULSING" = "1" ]; then
-		git_patch_c2 "rp_ast.diff"
+		git_patch_context "rp_ast.diff" 2
 	fi
 	if [ "$HEARPULSING" = "1" ] || [ "$REVERTIVE_PULSING" = "1" ]; then
 		git_patch "hearpulsing_rp_ast_config.diff" # chan_dahdi.conf documentation for hearpulsing and revertive pulsing changes.
@@ -4453,6 +4471,50 @@ elif [ "$cmd" = "dahdi" ]; then
 	CHAN_DAHDI=1 # This is used by the pre-req install process to install DAHDI-specific prereqs.
 	install_prereq 0 # Install basic build requirements
 	install_dahdi
+elif [ "$cmd" = "e1d" ]; then
+	assert_root
+	cd $AST_SOURCE_PARENT_DIR
+	if [ "$PAC_MAN" = "apt-get" ]; then
+		# https://osmocom.org/projects/cellular-infrastructure/wiki/Binary_Packages
+		wget https://obs.osmocom.org/projects/osmocom/public_key
+		install -Dm644 public_key /usr/share/osmocom-keyring/osmocom.asc
+		DEB_VER_NUMBER=0
+		if [ "$OS_DIST_INFO" = "Debian GNU/Linux 13 (trixie)" ]; then
+			DEB_VER_NUMBER=13
+		elif [ "$OS_DIST_INFO" = "Debian GNU/Linux 12 (bookworm)" ]; then
+			DEB_VER_NUMBER=12
+		elif [ "$OS_DIST_INFO" = "Debian GNU/Linux 11 (bullseye)" ]; then
+			DEB_VER_NUMBER=11
+		else
+			echoerr "Your distro is unsupported for installation of pre-reqs"
+		fi
+		if [ $DEB_VER_NUMBER -gt 0 ]; then
+			echo "deb [signed-by=/usr/share/osmocom-keyring/osmocom.asc] https://downloads.osmocom.org/packages/osmocom:/latest/Debian_${DEB_VER_NUMBER}/ ./" > /etc/apt/sources.list.d/osmocom.list
+			apt update
+		fi
+		install_package "libtalloc-dev libosmocore libosmocore-dev libosmo-octoi-dev libosmovty13 libosmo-e1d-dev"
+
+		# The version of vty/command.h is missing definitions that e1d's octoi.c needs to compile:
+		# (For some reason, the header file installed by the packages is an older version,
+		#  probably because these changes aren't released yet: https://gitea.osmocom.org/osmocom/libosmocore/src/branch/master/TODO-RELEASE)
+		# https://downloads.osmocom.org/api/latest/libosmocore/vty/html/group__command.html#ga6a276b85e2da28c5f9c3dbce61c55682
+		sed -i 's|RESERVED1_NODE,|L_OCTOI_SRV_NODE,|g' /usr/include/osmocom/vty/command.h
+		sed -i 's|RESERVED2_NODE,|L_OCTOI_ACCOUNT_NODE,|g' /usr/include/osmocom/vty/command.h
+		sed -i 's|RESERVED3_NODE,|L_OCTOI_CLNT_NODE,|g' /usr/include/osmocom/vty/command.h
+		sed -i 's|RESERVED4_NODE,|L_OCTOI_CLNT_ACCOUNT_NODE,|g' /usr/include/osmocom/vty/command.h
+	fi
+	if [ -d osmo-e1d ]; then
+		if [ "$FORCE_INSTALL" = "1" ]; then
+			rm -rf osmo-e1d
+		else
+			die "$AST_SOURCE_PARENT_DIR/osmo-e1d already exists. Please remove it or rerun with --force"
+		fi
+	fi
+	git clone https://gitea.osmocom.org/retronetworking/osmo-e1d.git
+	cd osmo-e1d
+	autoreconf -i
+	./configure --enable-dahdi-trunkdev
+	$AST_MAKE && $AST_MAKE install
 elif [ "$cmd" = "wanpipe" ]; then
 	assert_root
 	install_wanpipe

@@ -12,6 +12,7 @@ PhreakScript installs:
 - Bug fixes and stability improvements
    - Restores the "great purge" of DAHDI drivers that were removed in 2018 by Sangoma (either by default, or with `--drivers` flag)
    - Numerous DAHDI/wanpipe/LibPRI compilation fixes
+   - TDMoIP support (via Osmocom dahdi-trunkdev driver)
    - Bug fix for ConfBridge shutdown race condition
    - Enhances performance by completely removing Newexten AMI event
    - Prevents duplicate Asterisk process creation

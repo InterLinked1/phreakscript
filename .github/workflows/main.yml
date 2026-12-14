@@ -330,6 +330,10 @@ jobs:
         run: |
           ./phreaknet.sh make
           GIT_REPO_PATH=${GITHUB_WORKSPACE} phreaknet install --fast --dahdi --drivers --sip --testsuite
+      - name: Build osmo-e1d
+        run: |
+          phreaknet e1d
+          osmo-e1d --help | grep "Some useful help"
       - name: Run tests
         run: |
           phreaknet runtests
