@@ -72,6 +72,9 @@ the best Asterisk and DAHDI experience.
 **g72x**
 : Add G.723.1/G.729 support to an existing installation
 
+**sccp**
+: Add chan_sccp to an existing installation
+
 **dahdi**
 : Install or upgrade DAHDI (only). Generally this command does not need to be used. To install Asterisk with DAHDI, use the install command and provide the -d or --dahdi option instead.
 

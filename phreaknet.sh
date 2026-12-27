@@ -536,7 +536,7 @@ phreakscript_info() {
 }
 
 if [ "$1" = "commandlist" ]; then
-	echo "about help version examples info wizard make man mancached install source experimental dahdi wanpipe e1d confighz g72x odbc installts fail2ban apiban freepbx pulsar sounds boilerplate-sounds ulaw remsil uninstall uninstall-all bconfig config keygen keyperms update astpr patch genpatch alembic freedisk topdir topdisk enable-swap disable-swap start restart stop kill forcerestart ban applist funclist dialplanfiles validate trace paste iaxping pcap pcaps sngrep enable-backtraces backtrace backtrace-only rundump threads reftrace valgrind cppcheck docverify runtests runtest stresstest ccache fullpatch docgen mkdocs pubdocs edit"
+	echo "about help version examples info wizard make man mancached install source experimental dahdi wanpipe e1d confighz g72x sccp odbc installts fail2ban apiban freepbx pulsar sounds boilerplate-sounds ulaw remsil uninstall uninstall-all bconfig config keygen keyperms update astpr patch genpatch alembic freedisk topdir topdisk enable-swap disable-swap start restart stop kill forcerestart ban applist funclist dialplanfiles validate trace paste iaxping pcap pcaps sngrep enable-backtraces backtrace backtrace-only rundump threads reftrace valgrind cppcheck docverify runtests runtest stresstest ccache fullpatch docgen mkdocs pubdocs edit"
 	exit 0
 fi
 
@@ -566,6 +566,7 @@ Commands:
    wanpipe            Install wanpipe
    confighz           Build kernel with CONFIG_HZ set to 1000 Hz (can resolve timing-related issues, e.g. dial pulsing esp. with wanpipe)
    g72x               Add G.723.1/G.729 support to an existing installation
+   sccp               Add chan_sccp to an existing installation
    odbc               Install ODBC (MariaDB)
    installts          Install Asterisk Test Suite
    fail2ban           Install Asterisk fail2ban configuration
@@ -1577,6 +1578,7 @@ apply_menuselect() {
 			menuselect/menuselect --disable chan_sip menuselect.makeopts
 		fi
 	fi
+	menuselect/menuselect --enable chan_ooh323 menuselect.makeopts
 	# in 19+, ADSI is not built by default. We should always build and enable it.
 	menuselect/menuselect --enable res_adsi --enable app_adsiprog --enable app_getcpeid menuselect.makeopts
 	if [ $AST_MAJOR_VER -lt 21 ]; then
@@ -2316,6 +2318,7 @@ get_dahlin_source() {
 	dahlin_apply_commit "d7bbc8a96fe767bc4eee15dd43170f298282a4c3" # RHEL fixes for const struct device *dev
 	dahlin_apply_commit "d932d9fbc8b3559829a76fffcedceb78d1fc1887" # dahdi_spantype fix
 	dahlin_apply_pr 32 # PR 32: xpp: Fix 32-bit builds
+	dahlin_apply_commit "92ef828df453f97a0c1bca36469426a99ecff233" # PR 48: dahdi_echocan_mg2: rename ABS define to PARA_ABS
 	dahlin_apply_pr 57 # PR 57: RHEL build fixes
 	dahlin_apply_pr 58 # PR 58: non-RHEL build fixes for older kernels
 	dahlin_apply_pr 60 # PR 60: Fix old style declaration error on newer systems
@@ -2328,9 +2331,10 @@ get_dahlin_source() {
 	dahlin_apply_pr 96 # from_timer renamed to timer_container_of
 	dahlin_apply_pr 98 # hrtimer_init changed to hrtimer_setup
 	dahlin_apply_pr 99 # use module_init/module_exit instead of init_module/cleanup_module
+	dahlin_apply_pr 114 # umh.h include, needed explicitly for newer kernels
+	dahlin_apply_commit "16fdbb5aa3ed3dd866707ba9c03ceb7618c302ba" # Issue 31
 
 	# Not yet merged
-	dahlin_apply_pr 114 # umh.h include, needed explicitly for newer kernels
 	dahlin_apply_pr 116 # Removal of proc_read and proc_write from kernel
 
 	# Merged into master
@@ -2579,6 +2583,7 @@ install_dahdi() {
 			echoerr "or by opening a case online at https://help.sangoma.com/s/"
 			echoerr "Otherwise, they will continue doing nothing, just like they have been."
 		fi
+		phreakscript_info
 		exit 1
 	fi
 	$AST_MAKE install $DAHDI_CFLAGS
@@ -2860,7 +2865,7 @@ build_sccp() {
 		die "chan-sccp source directory not found"
 	fi
 	cd chan-sccp
-	./configure --enable-conference --enable-advanced-functions --with-asterisk=$AST_SOURCE_PARENT_DIR/$AST_SRC_DIR
+	./configure --enable-conference --enable-advanced-functions --with-asterisk=/usr
 	$AST_MAKE -j$(nproc) && $AST_MAKE install && $AST_MAKE reload
 	if [ $? -ne 0 ]; then
 		die "Failed to install chan_sccp"
@@ -3704,6 +3709,13 @@ get_ast_source() {
 	fi
 }
 
+install_ast_headers() {
+	if [ ! -d /usr/include/asterisk ]; then
+		cd $AST_SOURCE_PARENT_DIR/$AST_SRC_DIR
+		$AST_MAKE install-headers
+	fi
+}
+
 # Minimum argument check
 if [ $# -lt $MIN_ARGS ]; then
 	cmd="help"
@@ -4036,14 +4048,10 @@ elif [ "$cmd" = "experimental" ]; then
 	die "No experimental features currently available"
 elif [ "$cmd" = "g72x" ]; then
 	assert_root
+	install_ast_headers
 	cd $AST_SOURCE_PARENT_DIR
 	AST_SRC_DIR=`get_newest_astdir`
 	printf "Installing G.72x support\n"
-	if [ ! -d /usr/include/asterisk ]; then
-		cd $AST_SRC_DIR
-		$AST_MAKE install-headers
-		cd ..
-	fi
 	build_g72x
 	$AST_MAKE
 elif [ "$cmd" = "offline" ]; then
@@ -4279,7 +4287,7 @@ elif [ "$cmd" = "install" ]; then
 		die "Compilation or doc validation failed"
 	fi
 
-	if [ "$DEVMODE" = "1" ] || [ "$G72X_CODECS" = "1" ]; then
+	if [ "$DEVMODE" = "1" ] || [ "$G72X_CODECS" = "1" ] || [ "$CHAN_SCCP" = "1" ]; then
 		$AST_MAKE install-headers # install development headers
 	fi
 	if [ "$G72X_CODECS" = "1" ]; then
@@ -4466,6 +4474,15 @@ elif [ "$cmd" = "freepbx" ]; then
 		sleep 2
 	fi
 	install_freepbx
+elif [ "$cmd" = "sccp" ]; then
+	install_ast_headers
+	if [ "$OFFLINE_INSTALL" = "1" ]; then
+		cd $AST_SOURCE_PARENT_DIR
+		cp -r $OFFLINE_DIR/chan-sccp .
+	else
+		get_sccp_source
+	fi
+	build_sccp
 elif [ "$cmd" = "dahdi" ]; then
 	assert_root
 	CHAN_DAHDI=1 # This is used by the pre-req install process to install DAHDI-specific prereqs.
