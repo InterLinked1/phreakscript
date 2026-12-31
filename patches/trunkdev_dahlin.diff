@@ -1,5 +1,5 @@
---- patches/trunkdev_dahlin.patch.orig	2026-12-13 23:29:14.310142205 -0500
-+++ patches/trunkdev_dahlin.patch	2026-12-14 00:29:12.801971506 -0500
+--- patches/trunkdev_dahlin.patch.orig	2026-12-31 12:58:03.393395695 -0500
++++ patches/trunkdev_dahlin.patch	2026-12-31 13:00:58.341554286 -0500
 @@ -41,20 +41,17 @@
  index 3332bf6..c3ec58e 100644
  --- a/drivers/dahdi/Kbuild
@@ -25,6 +25,15 @@
   
   	  If unsure, say Y.
   
+@@ -203,7 +200,7 @@
+ +
+ +void fifo_dump(struct frame_fifo *fifo)
+ +{
+-+	printk(KERN_DEBUG "buf=%p, size=%zu, next_in=%lu, next_out=%lu\n", fifo->buf, sizeof(fifo->buf),
+++	printk(KERN_DEBUG "buf=%p, size=%zu, next_in=%zu, next_out=%zu\n", fifo->buf, sizeof(fifo->buf),
+ +		fifo->next_in - fifo->buf, fifo->next_out - fifo->buf);
+ +}
+ +
 @@ -333,7 +330,7 @@
  index 0000000..af02811
  --- /dev/null

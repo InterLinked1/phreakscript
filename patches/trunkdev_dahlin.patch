@@ -200,7 +200,7 @@ index 0000000..19b6dba
 +
 +void fifo_dump(struct frame_fifo *fifo)
 +{
-+	printk(KERN_DEBUG "buf=%p, size=%zu, next_in=%lu, next_out=%lu\n", fifo->buf, sizeof(fifo->buf),
++	printk(KERN_DEBUG "buf=%p, size=%zu, next_in=%zu, next_out=%zu\n", fifo->buf, sizeof(fifo->buf),
 +		fifo->next_in - fifo->buf, fifo->next_out - fifo->buf);
 +}
 +
