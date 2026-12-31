@@ -167,24 +167,24 @@ static int unloading = 0;
 		ast_log(LOG_ERROR, "Failed to write to serial port: %s\n", strerror(errno)); \
 		return -1; \
 	} \
-	ast_debug(4, "Wrote %lu bytes to serial port: %.*s\n", (size_t) siz, (int) siz, buf); \
+	ast_debug(4, "Wrote %zu bytes to serial port: %.*s\n", (size_t) siz, (int) siz, buf); \
 }
 
 #define SERIAL_READ(buf, siz) { \
 	for (;;) { \
 		bufres = poll(pfd, 1, MAX_POLL_DELAY); \
 		if (bufres != 1) { \
-			ast_log(LOG_WARNING, "Failed to poll serial port (%ld): %s\n", bufres, strerror(errno)); \
+			ast_log(LOG_WARNING, "Failed to poll serial port (%zd): %s\n", bufres, strerror(errno)); \
 			return -1; \
 		} \
 		bufres = read(pfd->fd, buf, siz); \
 		if (bufres <= 0) { \
-			ast_log(LOG_WARNING, "Failed to read any data from serial port (%ld): %s\n", bufres, strerror(errno)); \
+			ast_log(LOG_WARNING, "Failed to read any data from serial port (%zd): %s\n", bufres, strerror(errno)); \
 			return -1; \
 		} \
 		break; \
 	} \
-	ast_debug(3, "Received %ld bytes from serial port: %s\n", bufres, buf); \
+	ast_debug(3, "Received %zd bytes from serial port: %s\n", bufres, buf); \
 }
 
 #define SERIAL_READ_STRING(buf, siz, pollfirst) { \
@@ -194,7 +194,7 @@ static int unloading = 0;
 		return -1; \
 	} \
 	/* These can end in CR, but since we have a LF after, it's okay */ \
-	ast_debug(3, "Received %ld bytes from serial port: %s\n", bufres, buf); \
+	ast_debug(3, "Received %zd bytes from serial port: %s\n", bufres, buf); \
 }
 
 static const char *state_str_cli(enum line_state state)
@@ -278,10 +278,10 @@ static int serial_getline(struct pollfd *pfd, int pollfirst, char *restrict buf,
 		pollfirst = 1; /* Poll from now on out in future loop iterations */
 		if (bufres <= 0) {
 			if (!total) {
-				ast_log(LOG_WARNING, "Failed to poll serial port (%ld): %s\n", bufres, strerror(errno));
+				ast_log(LOG_WARNING, "Failed to poll serial port (%zd): %s\n", bufres, strerror(errno));
 				return -1;
 			}
-			ast_debug(3, "Read partial line (%ld bytes)\n", total);
+			ast_debug(3, "Read partial line (%zu bytes)\n", total);
 			return total;
 		}
 		bufres = read(pfd->fd, buf, len);
@@ -289,7 +289,7 @@ static int serial_getline(struct pollfd *pfd, int pollfirst, char *restrict buf,
 			if (unloading) {
 				return -1;
 			}
-			ast_log(LOG_WARNING, "Failed to read any data from serial port (%ld): %s\n", bufres, strerror(errno));
+			ast_log(LOG_WARNING, "Failed to read any data from serial port (%zd): %s\n", bufres, strerror(errno));
 			return -1;
 		}
 		buf[bufres] = '\0';
@@ -316,7 +316,7 @@ static int serial_putstring(struct pollfd *pfd, char *restrict buf, size_t len)
 		}
 		usleep(50000);
 	}
-	ast_debug(4, "Wrote %lu bytes to serial port: %.*s\n", (size_t) i, (int) i, buf);
+	ast_debug(4, "Wrote %zu bytes to serial port: %.*s\n", (size_t) i, (int) i, buf);
 	return i;
 }
 

@@ -251,11 +251,11 @@ static int serial_getchunk(struct pollfd *pfd, char *restrict buf, size_t len)
 		bufres = poll(pfd, 1, MAX_POLL_DELAY);
 		if (bufres <= 0) {
 			if (!total) {
-				ast_log(LOG_WARNING, "Failed to poll serial port (%ld): %s\n", bufres, strerror(errno));
+				ast_log(LOG_WARNING, "Failed to poll serial port (%zd): %s\n", bufres, strerror(errno));
 				return -1;
 			}
 			buf[bufres] = '\0';
-			ast_debug(3, "Read partial line (%ld bytes) '%s'\n", total, buf);
+			ast_debug(3, "Read partial line (%zd bytes) '%s'\n", total, buf);
 			return total;
 		}
 		bufres = read(pfd->fd, buf, len);
@@ -263,7 +263,7 @@ static int serial_getchunk(struct pollfd *pfd, char *restrict buf, size_t len)
 			if (unloading) {
 				return -1;
 			}
-			ast_log(LOG_WARNING, "Failed to read any data from serial port (%ld): %s\n", bufres, strerror(errno));
+			ast_log(LOG_WARNING, "Failed to read any data from serial port (%zd): %s\n", bufres, strerror(errno));
 			return -1;
 		}
 		buf[bufres] = '\0';
