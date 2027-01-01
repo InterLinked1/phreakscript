@@ -2,7 +2,7 @@ diff --git a/drivers/dahdi/dahdi-base.c b/drivers/dahdi/dahdi-base.c
 index bcd6147..487ba09 100644
 --- a/drivers/dahdi/dahdi-base.c
 +++ b/drivers/dahdi/dahdi-base.c
-@@ -4987,6 +4987,8 @@ static int dahdi_ioctl_chanconfig(struct file *file, unsigned long data)
+@@ -4987,5 +4987,7 @@ static int dahdi_ioctl_chanconfig(struct file *file, unsigned long data)
  	    !dahdi_have_netdev(chan))
  		module_printk(KERN_NOTICE, "Unable to register HDLC device for channel %s\n", chan->name);
  	if (!res) {
@@ -10,7 +10,6 @@ index bcd6147..487ba09 100644
 +		chan->hearpulsing = ch.hearpulsing;
  		/* Setup default law */
  		chan->deflaw = ch.deflaw;
- 		/* Copy back any modified settings */
 @@ -7831,7 +7833,8 @@ static inline void __dahdi_process_getaudio_chunk(struct dahdi_chan *ss, unsigne
  	}
  #endif

@@ -2345,17 +2345,6 @@ get_dahlin_source() {
 	# Not yet merged
 	dahlin_apply_pr 118 # dahdi_dynamic: Fix inaccurate log message and missing DAHDI_DYNAMIC_CHANS
 
-	# Osmocom TDMoIP patches
-	# trunkdev_dahlin.diff is the diff required to produce trunkdev_dahlin.patch
-	# In retronetworking/dahdi-linux (https://gitea.osmocom.org/retronetworking/dahdi-linux):
-	#    git format-patch 56efa6d4a79519b344dfd6bfa22168d54d2b6f40^..db5006824b05e17a53838321a4fe411be03d7dea --stdout > patches/trunkdev_dahlin.patch.orig
-	#      (Note that patches/trunkdev_dahlin.patch.orig is not present in this repository because it can be reconstructed easily.)
-	# trunkdev_dahlin.diff contains the changes needed to produce trunkdev_dahlin.patch, used below (mainly changes to the context to play nice with a more vanilla dahdi-linux):
-	#    diff -u patches/trunkdev_dahlin.patch.orig patches/trunkdev_dahlin.patch > patches/trunkdev_dahlin.diff
-	#   If the upstream trunkdev ever changes, these steps could be used to create the normalized patch again.
-	#   (Also, it shows what is different between the original patches and the modified patches used here.)
-	git_patch_context "trunkdev_dahlin.patch" 0 # yeah, unfortunately we need -C0 to apply this
-
 	# See https://github.com/asterisk/dahdi-linux/issues/97
 	# Sangoma needs to recreate the binary, until they do that, this driver is unusable on newer kernels
 	# and the target must be disabled to build the rest of DAHDI Linux.
@@ -2369,6 +2358,20 @@ get_dahlin_source() {
 
 	# New Features
 	if [ "$EXTRA_FEATURES" = "1" ]; then
+		# strictabcd (put channels in alarm if receiving invalid ABCD bits)
+		dahlin_apply_pr 120
+
+		# Osmocom TDMoIP patches
+		# trunkdev_dahlin.diff is the diff required to produce trunkdev_dahlin.patch
+		# In retronetworking/dahdi-linux (https://gitea.osmocom.org/retronetworking/dahdi-linux):
+		#    git format-patch 56efa6d4a79519b344dfd6bfa22168d54d2b6f40^..db5006824b05e17a53838321a4fe411be03d7dea --stdout > patches/trunkdev_dahlin.patch.orig
+		#      (Note that patches/trunkdev_dahlin.patch.orig is not present in this repository because it can be reconstructed easily.)
+		# trunkdev_dahlin.diff contains the changes needed to produce trunkdev_dahlin.patch, used below (mainly changes to the context to play nice with a more vanilla dahdi-linux):
+		#    diff -u patches/trunkdev_dahlin.patch.orig patches/trunkdev_dahlin.patch > patches/trunkdev_dahlin.diff
+		#   If the upstream trunkdev ever changes, these steps could be used to create the normalized patch again.
+		#   (Also, it shows what is different between the original patches and the modified patches used here.)
+		git_patch_context "trunkdev_dahlin.patch" 0 # yeah, unfortunately we need -C0 to apply this
+
 		# Real time dial pulsing (DAHDI to Asterisk)
 		git_patch "dahdi_rtoutpulse.diff"
 		# Loop disconnect on-demand during a call
@@ -2405,11 +2408,14 @@ get_dahtool_source() {
 	dahtool_apply_pr 22 # PR 22 (dahdi_cfg: fix truncation warning)
 	dahtool_apply_pr 23 # PR 23 (xpp/echo_loader.c: static get_ver)
 
-	# Osmocom TDMoIP patches
-	git_patch "trunkdev_dahtool.patch"
-
 	# New Features
 	if [ "$EXTRA_FEATURES" = "1" ]; then
+		# strictabcd (put channels in alarm if receiving invalid ABCD bits)
+		dahtool_apply_pr 27
+
+		# Osmocom TDMoIP patches
+		git_patch "trunkdev_dahtool.patch"
+
 		# Connections Museum patches
 		if [ "$HEARPULSING" = "1" ]; then
 			git_patch "hearpulsing-dahtool.patch"
