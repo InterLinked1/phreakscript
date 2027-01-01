@@ -1,0 +1,717 @@
+diff --git a/addons/chan_ooh323.c b/addons/chan_ooh323.c
+index 81af70f494..b07149217e 100644
+--- a/addons/chan_ooh323.c
++++ b/addons/chan_ooh323.c
+@@ -1437,6 +1437,14 @@ static int ooh323_indicate(struct ast_channel *ast, int condition, const void *d
+ 
+ 		}
+ 		break;
++	case AST_CONTROL_CAS_ABCD:
++		if (p->rtp && datalen == sizeof(int)) {
++			int abcd = *(int*) data;
++			res = ast_rtp_instance_cas_set(p->rtp, abcd);
++		} else {
++			res = -1;
++		}
++		break;
+ 	case AST_CONTROL_PROCEEDING:
+ 	case AST_CONTROL_PVT_CAUSE_CODE:
+ 	case AST_CONTROL_MASQUERADE_NOTIFY:
+diff --git a/channels/chan_dahdi.c b/channels/chan_dahdi.c
+index e308ba21d0..657d62c1e0 100644
+--- a/channels/chan_dahdi.c
++++ b/channels/chan_dahdi.c
+@@ -4748,6 +4748,8 @@ static char *dahdi_sig2str(int sig)
+ 		return "SS7";
+ 	case SIG_MFCR2:
+ 		return "MFC/R2";
++	case SIG_CAS_RELAY:
++		return "CAS Relay";
+ 	case SIG_SF:
+ 		return "SF (Tone) Immediate";
+ 	case SIG_SFWINK:
+@@ -5545,6 +5547,9 @@ static int dahdi_call(struct ast_channel *ast, const char *rdest, int timeout)
+ 		/* Special pseudo -- automatically up*/
+ 		ast_setstate(ast, AST_STATE_UP);
+ 		break;
++	case SIG_CAS_RELAY:
++		ast_setstate(ast, AST_STATE_UP);
++		break;
+ 	case SIG_MFCR2:
+ 		break;
+ 	default:
+@@ -6460,6 +6465,34 @@ static int dahdi_hangup(struct ast_channel *ast)
+ 	}
+ #endif	/* defined(HAVE_SS7) */
+ 
++	if (p->sig == SIG_CAS_RELAY) {
++		struct dahdi_params par;
++
++		p->subs[SUB_REAL].owner = NULL;
++		p->owner = NULL;
++		p->outgoing = 0;
++
++		/* Now that we're going away and no longer driving the ABCD bits, we need to restore the ABCD bits
++		 * to the idle bits that were present on the channel before we opened it.
++		 * Now, dahdi_hangup (which is called by the DAHDI_ONHOOK branch in DAHDI_HOOK, in dahdi-base.c)
++		 * does reset the bits to the idlebits, which is how they are initialized when DAHDI loads.
++		 * (since dahdi_hangup is called as part of initialization).
++		 * However, we can't actually call dahdi_set_hook with DAHDI_ONHOOK here, as dahdi_chan_ioctl will return EINVAL
++		 * if DAHDI_HOOK is performed on a DAHDI_SIG_CAS channel, so there's no way we can get dahdi_hangup to run
++		 * in the kernel without reopening the channel (which is obviously not optimal).
++		 * As a simpler workaround, we just explicitly set the ABCD bits here to merely whatever the idle bits are. */
++		memset(&par, 0, sizeof(par));
++		if (ioctl(p->subs[SUB_REAL].dfd, DAHDI_GET_PARAMS, &par) != -1) {
++			res = ioctl(p->subs[SUB_REAL].dfd, DAHDI_SETTXBITS, &par.idlebits);
++			if (res == -1) {
++				ast_log(LOG_WARNING, "Failed to reset ABCD bits to idle bits for channel %d: %s\n", p->channel, strerror(errno));
++			}
++		} else {
++			ast_log(LOG_ERROR, "Failed to get parameters of channel %d: %s\n", p->channel, strerror(errno));
++		}
++		goto hangup_out; /* That's all, folks! */
++	}
++
+ 	idx = dahdi_get_index(ast, p, 1);
+ 
+ 	dahdi_confmute(p, 0);
+@@ -6812,6 +6845,7 @@ static int dahdi_answer(struct ast_channel *ast)
+ 		}
+ 		break;
+ #endif
++	case SIG_CAS_RELAY:
+ 	case 0:
+ 		ast_mutex_unlock(&p->lock);
+ 		return 0;
+@@ -7157,6 +7191,9 @@ static int dahdi_func_read(struct ast_channel *chan, const char *function, char
+ 	} else if (!strcasecmp(data, "dahdi_type")) {
+ 		ast_mutex_lock(&p->lock);
+ 		switch (p->sig) {
++		case SIG_CAS_RELAY:
++			ast_copy_string(buf, "cas_relay", len);
++			break;
+ #if defined(HAVE_OPENR2)
+ 		case SIG_MFCR2:
+ 			ast_copy_string(buf, "mfc/r2", len);
+@@ -7906,6 +7943,21 @@ static struct ast_frame *dahdi_handle_event(struct ast_channel *ast)
+ 		break;
+ #endif
+ 	case DAHDI_EVENT_BITSCHANGED:
++		if (p->sig == SIG_CAS_RELAY) {
++			int abcd;
++			if (ioctl(p->subs[idx].dfd, DAHDI_GETRXBITS, &abcd) == -1) {
++				ast_log(LOG_WARNING, "Failed to get ABCD bits for channel %d\n", p->channel);
++				return NULL;
++			}
++			ast_debug(1, "ABCD bits have changed to %d%d%d%d on channel %d\n",
++				!!(abcd & 0x8), !!(abcd & 0x4), !!(abcd & 0x2), !!(abcd & 0x1), p->channel);
++			p->cas_abcd = abcd;
++			p->subs[idx].f.frametype = AST_FRAME_CONTROL;
++			p->subs[idx].f.subclass.integer = AST_CONTROL_CAS_ABCD;
++			p->subs[idx].f.data.ptr = &p->cas_abcd; /* Since we're returning the data, it can't remain stack-allocated */
++			p->subs[idx].f.datalen = sizeof(p->cas_abcd);
++			break;
++		}
+ #ifdef HAVE_OPENR2
+ 		if (p->sig != SIG_MFCR2) {
+ 			ast_log(LOG_WARNING, "Received bits changed on %s signalling?\n", sig2str(p->sig));
+@@ -7946,6 +7998,9 @@ static struct ast_frame *dahdi_handle_event(struct ast_channel *ast)
+ 			break;
+ 		}
+ #endif	/* defined(HAVE_PRI) */
++		if (p->sig & SIG_CAS_RELAY) {
++			break;
++		}
+ #ifdef HAVE_OPENR2
+ 		if ((p->sig & SIG_MFCR2) && p->r2chan && ast_channel_state(ast) != AST_STATE_UP) {
+ 			/* we don't need to do anything for this event for R2 signaling
+@@ -8041,6 +8096,9 @@ static struct ast_frame *dahdi_handle_event(struct ast_channel *ast)
+ 		if (p->sig == SIG_MFCR2)
+ 			break;
+ #endif
++		if (p->sig == SIG_CAS_RELAY) {
++			break;
++		}
+ 	case DAHDI_EVENT_ONHOOK:
+ 		if (p->radio) {
+ 			p->subs[idx].f.frametype = AST_FRAME_CONTROL;
+@@ -9545,6 +9603,24 @@ static int dahdi_indicate(struct ast_channel *chan, int condition, const void *d
+ 		case AST_CONTROL_SRCUPDATE:
+ 			res = 0;
+ 			break;
++		case AST_CONTROL_CAS_ABCD:
++			res = -1;
++			if (p->sig == SIG_CAS_RELAY) {
++				if (!data || datalen != sizeof(int)) {
++					ast_log(LOG_WARNING, "CAS ABCD bits have length %lu?\n", sizeof(int));
++				} else {
++					int abcd = *(int*) data;
++					ast_debug(1, "Setting CAS ABCD bits to %d%d%d%d on channel %d\n",
++						!!(abcd & 0x8), !!(abcd & 0x4), !!(abcd & 0x2), !!(abcd & 0x1), p->channel);
++					res = ioctl(p->subs[idx].dfd, DAHDI_SETTXBITS, &abcd);
++					if (res == -1) {
++						ast_log(LOG_WARNING, "Failed to set ABCD bits for channel %d: %s\n", p->channel, strerror(errno));
++					}
++				}
++			} else {
++				ast_log(LOG_WARNING, "Unable to indicate CAS signaling change on channel %d\n", p->channel);
++			}
++			break;
+ 		case -1:
+ 			res = tone_zone_play_tone(p->subs[idx].dfd, -1);
+ 			break;
+@@ -11996,7 +12072,7 @@ static void *do_monitor(void *data)
+ 		count = 0;
+ 		for (i = iflist; i; i = i->next) {
+ 			ast_mutex_lock(&i->lock);
+-			if (pfds && (i->subs[SUB_REAL].dfd > -1) && i->sig && (!i->radio) && !(i->sig & SIG_MFCR2)) {
++			if (pfds && (i->subs[SUB_REAL].dfd > -1) && i->sig && (!i->radio) && !(i->sig & SIG_MFCR2) && (i->sig != SIG_CAS_RELAY)) {
+ 				if (dahdi_analog_lib_handles(i->sig, i->radio, i->oprmode)) {
+ 					struct analog_pvt *p = i->sig_pvt;
+ 
+@@ -13308,6 +13384,7 @@ static struct dahdi_pvt *mkintf(int channel, const struct dahdi_chan_conf *conf,
+ 				case SIG_PRI_LIB_HANDLE_CASES:
+ 				case SIG_SS7:
+ 				case SIG_MFCR2:
++				case SIG_CAS_RELAY:
+ 					break;
+ 				default:
+ 					/* Hang it up to be sure it's good */
+@@ -19305,6 +19382,8 @@ static int process_dahdi(struct dahdi_chan_conf *confp, const char *cat, struct
+ 				} else if (!strcasecmp(v->value, "mfcr2")) {
+ 					confp->chan.sig = SIG_MFCR2;
+ #endif
++				} else if (!strcasecmp(v->value, "cas_relay")) {
++					confp->chan.sig = SIG_CAS_RELAY;
+ 				} else if (!strcasecmp(v->value, "auto")) {
+ 					confp->is_sig_auto = 1;
+ 				} else {
+diff --git a/channels/chan_dahdi.h b/channels/chan_dahdi.h
+index 051cc2313f..838722c6a9 100644
+--- a/channels/chan_dahdi.h
++++ b/channels/chan_dahdi.h
+@@ -763,6 +763,7 @@ struct dahdi_pvt {
+ 	unsigned int mfcr2_accept_on_offer:1;
+ 	unsigned int mfcr2_progress_sent:1;
+ #endif	/* defined(HAVE_OPENR2) */
++	int cas_abcd; /* Last received ABCD bits */
+ 	/*! \brief DTMF digit in progress.  0 when no digit in progress. */
+ 	char begindigit;
+ 	/*! \brief TRUE if confrence is muted. */
+@@ -810,8 +811,9 @@ struct dahdi_pvt {
+ /* SS7 signaling */
+ #define SIG_SS7         (0x1000000 | DAHDI_SIG_CLEAR)
+ 
+-/* MFC/R2 signaling */
+-#define SIG_MFCR2       DAHDI_SIG_CAS
++/* MFC/R2 signaling or raw CAS signaling */
++#define SIG_MFCR2       (0x1000000 | DAHDI_SIG_CAS)
++#define SIG_CAS_RELAY   (0x2000000 | DAHDI_SIG_CAS)
+ 
+ 
+ #define SIG_PRI_LIB_HANDLE_CASES	\
+diff --git a/channels/chan_iax2.c b/channels/chan_iax2.c
+index 40794634cb..54f9b369f9 100644
+--- a/channels/chan_iax2.c
++++ b/channels/chan_iax2.c
+@@ -1524,6 +1524,8 @@ static int iax2_is_control_frame_allowed(int subtype)
+ 	case AST_CONTROL_STREAM_TOPOLOGY_CHANGED:
+ 		/* Intended only for internal stream topology change notification. */
+ 	case AST_CONTROL_STREAM_TOPOLOGY_SOURCE_CHANGED:
++	case AST_CONTROL_CAS_ABCD:
++		/* Intended only for inter-channel driver propagation of CAS signaling changes */
+ 	case AST_CONTROL_STREAM_STOP:
+ 	case AST_CONTROL_STREAM_SUSPEND:
+ 	case AST_CONTROL_STREAM_RESTART:
+diff --git a/channels/chan_pjsip.c b/channels/chan_pjsip.c
+index 69a711dc96..75cdf188be 100644
+--- a/channels/chan_pjsip.c
++++ b/channels/chan_pjsip.c
+@@ -1984,6 +1984,15 @@ static int chan_pjsip_indicate(struct ast_channel *ast, int condition, const voi
+ 		break;
+ 	case AST_CONTROL_STREAM_TOPOLOGY_SOURCE_CHANGED:
+ 		break;
++	case AST_CONTROL_CAS_ABCD:
++		media = channel->session->active_media_state->default_session[AST_MEDIA_TYPE_AUDIO];
++		if (media && media->rtp && datalen == sizeof(int)) {
++			int abcd = *(int*) data;
++			res = ast_rtp_instance_cas_set(media->rtp, abcd);
++		} else {
++			res = -1;
++		}
++		break;
+ 	case AST_CONTROL_TRANSFER:
+ 		break;
+ 	case -1:
+diff --git a/configs/samples/chan_dahdi.conf.sample b/configs/samples/chan_dahdi.conf.sample
+index d44eda477c..5cd86011dc 100644
+--- a/configs/samples/chan_dahdi.conf.sample
++++ b/configs/samples/chan_dahdi.conf.sample
+@@ -487,6 +487,7 @@ context=public
+ ; e911:           E911 (MF) style signalling
+ ; ss7:            Signalling System 7
+ ; mfcr2:          MFC/R2 Signalling. To specify the country variant see 'mfcr2_variant'
++; cas_relay       CAS relay signalling. Useful when bridging with a channel technology that uses Cisco CAS relay signaling in the RTP stream (connection trunks)
+ ;
+ ; The following are used for Radio interfaces:
+ ; fxs_rx:         Receive audio/COR on an FXS kewlstart interface (FXO at the
+diff --git a/configs/samples/rtp.conf.sample b/configs/samples/rtp.conf.sample
+index a85df3525b..3226ecc52f 100644
+--- a/configs/samples/rtp.conf.sample
++++ b/configs/samples/rtp.conf.sample
+@@ -18,6 +18,13 @@ rtpend=20000
+ ; allowed to continue (in 'samples', 1/8000 of a second)
+ ;
+ ;dtmftimeout=3000
++
++; CAS signaling payload type value
++; The payload type (typically 123) to use to relay CAS signaling information (ABCD bits)
++; with Cisco IOS connection trunks. Default is disabled.
++; See https://community.cisco.com/t5/collaboration-knowledge-base/cisco-rtp-payload-types/ta-p/3118109 for more information.
++;cas_relay_pt = 123
++
+ ; rtcpinterval = 5000 	; Milliseconds between rtcp reports
+ 			;(min 500, max 60000, default 5000)
+ ;
+diff --git a/funcs/func_frame_trace.c b/funcs/func_frame_trace.c
+index cdb747311e..b649f030ab 100644
+--- a/funcs/func_frame_trace.c
++++ b/funcs/func_frame_trace.c
+@@ -356,6 +356,9 @@ static void print_frame(struct ast_frame *frame)
+ 		case AST_CONTROL_STREAM_TOPOLOGY_SOURCE_CHANGED:
+ 			ast_verbose("SubClass: STREAM_TOPOLOGY_SOURCE_CHANGED\n");
+ 			break;
++		case AST_CONTROL_CAS_ABCD:
++			ast_verbose("SubClass: CAS_ABCD\n");
++			break;
+ 		case AST_CONTROL_STREAM_STOP:
+ 			ast_verbose("SubClass: STREAM_STOP\n");
+ 			break;
+diff --git a/include/asterisk/frame.h b/include/asterisk/frame.h
+index 67ab1bf376..49700a90e7 100644
+--- a/include/asterisk/frame.h
++++ b/include/asterisk/frame.h
+@@ -313,7 +313,8 @@ enum ast_control_frame_type {
+ 	AST_CONTROL_STREAM_TOPOLOGY_CHANGED = 36,           /*!< Channel indication that a stream topology change has occurred */
+ 	AST_CONTROL_STREAM_TOPOLOGY_SOURCE_CHANGED = 37,    /*!< Channel indication that one of the source streams has changed its source */
+ 	AST_CONTROL_PULSE = 38,			/*!< Dial Pulse */
++	AST_CONTROL_CAS_ABCD = 39, /*!< CAS (ABCD) signaling bits change. Contains new ABCD bits in DAHDI order (A = 8) */
+ 
+ 	/*
+ 	 * WARNING WARNING WARNING WARNING WARNING WARNING WARNING WARNING WARNING
+ 	 *
+diff --git a/include/asterisk/rtp_engine.h b/include/asterisk/rtp_engine.h
+index d14c05f049..26520c6c54 100644
+--- a/include/asterisk/rtp_engine.h
++++ b/include/asterisk/rtp_engine.h
+@@ -728,6 +728,8 @@ struct ast_rtp_engine {
+ 	void (*available_formats)(struct ast_rtp_instance *instance, struct ast_format_cap *to_endpoint, struct ast_format_cap *to_asterisk, struct ast_format_cap *result);
+ 	/*! Callback to send CNG */
+ 	int (*sendcng)(struct ast_rtp_instance *instance, int level);
++	/*! Callback to relay ABCD bits */
++	int (*cas_set)(struct ast_rtp_instance *instance, int abcd);
+ 	/*! Callback to retrieve local SSRC */
+ 	unsigned int (*ssrc_get)(struct ast_rtp_instance *instance);
+ 	/*! Callback to retrieve RTCP SDES CNAME */
+@@ -2838,6 +2840,18 @@ struct ast_rtp_glue *ast_rtp_instance_get_active_glue(struct ast_rtp_instance *i
+  */
+ int ast_rtp_instance_sendcng(struct ast_rtp_instance *instance, int level);
+ 
++/*!
++ * \brief Set the CAS (ABCD) bits to relay over an RTP stream
++ *
++ * \param instance The RTP instance
++ * \param abcd The ABCD bits in DAHDI order (A = 8, B = 4, C = 2, D = 1)
++ * \note ABCD bits only begin transmitting once we have received ABCD
++ *       bits from the peer.
++ * \retval 0 Success
++ * \retval non-zero Failure
++ */
++int ast_rtp_instance_cas_set(struct ast_rtp_instance *instance, int abcd);
++
+ /*!
+  * \brief Add or replace the SRTP policies for the given RTP instance
+  *
+diff --git a/main/channel.c b/main/channel.c
+index 8a9333554c..9b9f7a0221 100644
+--- a/main/channel.c
++++ b/main/channel.c
+@@ -4344,6 +4344,7 @@ static int attribute_const is_visible_indication(enum ast_control_frame_type con
+ 	case AST_CONTROL_STREAM_TOPOLOGY_REQUEST_CHANGE:
+ 	case AST_CONTROL_STREAM_TOPOLOGY_CHANGED:
+ 	case AST_CONTROL_STREAM_TOPOLOGY_SOURCE_CHANGED:
++	case AST_CONTROL_CAS_ABCD:
+ 	case AST_CONTROL_STREAM_STOP:
+ 	case AST_CONTROL_STREAM_SUSPEND:
+ 	case AST_CONTROL_STREAM_REVERSE:
+@@ -4646,6 +4647,7 @@ static int indicate_data_internal(struct ast_channel *chan, int _condition, cons
+ 	case AST_CONTROL_STREAM_TOPOLOGY_REQUEST_CHANGE:
+ 	case AST_CONTROL_STREAM_TOPOLOGY_CHANGED:
+ 	case AST_CONTROL_STREAM_TOPOLOGY_SOURCE_CHANGED:
++	case AST_CONTROL_CAS_ABCD:
+ 	case AST_CONTROL_STREAM_STOP:
+ 	case AST_CONTROL_STREAM_SUSPEND:
+ 	case AST_CONTROL_STREAM_REVERSE:
+diff --git a/main/frame.c b/main/frame.c
+index e9e3663530..162f8e926b 100644
+--- a/main/frame.c
++++ b/main/frame.c
+@@ -574,6 +574,9 @@ char *ast_frame_subclass2str(struct ast_frame *f, char *subclass, size_t slen, c
+ 		case AST_CONTROL_STREAM_TOPOLOGY_SOURCE_CHANGED:
+ 			ast_copy_string(subclass, "Stream topology source changed", slen);
+ 			break;
++		case AST_CONTROL_CAS_ABCD:
++			ast_copy_string(subclass, "CAS ABCD bits signaling change", slen);
++			break;
+ 		case -1:
+ 			ast_copy_string(subclass, "Stop generators", slen);
+ 			break;
+diff --git a/main/rtp_engine.c b/main/rtp_engine.c
+index 2ab0bdd2e2..c2ad6c5093 100644
+--- a/main/rtp_engine.c
++++ b/main/rtp_engine.c
+@@ -3109,6 +3109,20 @@ int ast_rtp_instance_sendcng(struct ast_rtp_instance *instance, int level)
+ 	return res;
+ }
+ 
++int ast_rtp_instance_cas_set(struct ast_rtp_instance *instance, int abcd)
++{
++	int res;
++
++	if (instance->engine->cas_set) {
++		ao2_lock(instance);
++		res = instance->engine->cas_set(instance, abcd);
++		ao2_unlock(instance);
++	} else {
++		res = -1;
++	}
++	return res;
++}
++
+ static void rtp_ice_wrap_set_authentication(struct ast_rtp_instance *instance, const char *ufrag, const char *password)
+ {
+ 	ao2_lock(instance);
+diff --git a/res/res_rtp_asterisk.c b/res/res_rtp_asterisk.c
+index 8feb822c10..1d9d839b7b 100644
+--- a/res/res_rtp_asterisk.c
++++ b/res/res_rtp_asterisk.c
+@@ -207,6 +207,31 @@ extern struct ast_srtp_policy_res *res_srtp_policy;
+ 
+ static int dtmftimeout = DEFAULT_DTMF_TIMEOUT;
+ 
++/*
++ * Cisco CAS (ABCD bit) relay, as used by IOS connection trunks.
++ *
++ * Reverse-engineered from packet captures:
++ * - ABCD bits are sent as RTP packets that have a length of 70 in Wireshark,
++ *   and an actual payload size of 16 bytes
++ * - The payload is an incrementing counter byte followed by 15 bytes of ABCD bit history
++ * - The history covers the last ~60 ms as 30 nibbles, one per 2 ms
++ * - Bytes are oldest first, with high nibble of each byte the newer one
++ * - The current (most recent) state is the high nibble of the last byte
++ * - Each 20 ms packet moves the window by 5 bytes, so every sample is sent 3 times
++ * - Each nibble is the ABCD value bit-reversed, i.e. A is the low bit, e.g. ABCD=0101 is sent as 0xA
++ * - The low 7 bits of the counter go up by one per packet and wrap from 0x7f to 0x00.
++ * - The top bit is set by the other side (e.g. a Cisco ISR) when it stops receiving CAS relay packets from us.
++ * - Each state change is sent as a burst of 25 packets, 20 ms apart, last packet then repeated every 5 seconds.
++ */
++#define CAS_RELAY_PAYLOAD_LEN 16
++#define CAS_RELAY_IDLE_ABCD 0x5 /* For loop start idle / on-hook, ABCD=0101, should be a sane default value? */
++#define CAS_RELAY_BURST_PACKETS 25
++#define CAS_RELAY_BURST_INTERVAL_MS 20
++#define CAS_RELAY_REFRESH_MS 5000
++#define CAS_RELAY_SAMPLE_MS 2
++#define CAS_RELAY_HISTORY_SAMPLES ((CAS_RELAY_PAYLOAD_LEN - 1) * 2)	/*!< 30 samples, 60 ms */
++static int cas_relay_pt = -1; /* Must be explicitly configured */
++
+ static int rtpstart = DEFAULT_RTP_START;			/*!< First port for RTP sessions (set in rtp.conf) */
+ static int rtpend = DEFAULT_RTP_END;			/*!< Last port for RTP sessions (set in rtp.conf) */
+ static int rtcpstats;			/*!< Are we debugging RTCP? */
+@@ -457,6 +482,20 @@ struct ast_rtp {
+ 	struct ast_rtcp *rtcp;
+ 	unsigned int asymmetric_codec;  /*!< Indicate if asymmetric send/receive codecs are allowed */
+ 
++	/* Cisco CAS relay state to handle sending/receiving CAS relay payload type */
++	struct {
++		unsigned int active:1;		/*!< Remote sent us CAS relay packets, so we answer */
++		unsigned int sent_any:1;	/*!< Our first packet has been sent (it has no marker bit) */
++		unsigned char rx_counter;	/*!< Counter byte of the last packet received */
++		int rx_abcd;				/*!< Received ABCD bits in DAHDI order (e.g. A = 8) */
++		unsigned char tx_counter;	/*!< Counter byte of the last packet sent */
++		int tx_abcd;				/*!< ABCD bits we send, DAHDI order (e.g. A = 8) */
++		unsigned char tx_hist[CAS_RELAY_HISTORY_SAMPLES];	/*!< Sent ABCD history, oldest first, DAHDI order */
++		struct timeval tx_hist_time;	/*!< Time of the newest sample in tx_hist */
++		int burst_remaining;		/*!< Packets left to send in the current burst */
++		struct timeval last_tx;		/*!< When we last sent a CAS relay packet */
++	} cas;
++
+ 	struct ast_rtp_instance *bundled; /*!< The RTP instance we are bundled to */
+ 	/*!
+ 	 * \brief The RTP instance owning us (used for debugging purposes)
+@@ -655,6 +694,7 @@ static enum ast_rtp_dtmf_mode ast_rtp_dtmf_mode_get(struct ast_rtp_instance *ins
+ static void ast_rtp_update_source(struct ast_rtp_instance *instance);
+ static void ast_rtp_change_source(struct ast_rtp_instance *instance);
+ static int ast_rtp_write(struct ast_rtp_instance *instance, struct ast_frame *frame);
++static int ast_rtp_cas_set(struct ast_rtp_instance *instance, int abcd);
+ static struct ast_frame *ast_rtp_read(struct ast_rtp_instance *instance, int rtcp);
+ static void ast_rtp_prop_set(struct ast_rtp_instance *instance, enum ast_rtp_property property, int value);
+ static int ast_rtp_fd(struct ast_rtp_instance *instance, int rtcp);
+@@ -2607,6 +2647,7 @@ static struct ast_rtp_engine asterisk_rtp_engine = {
+ 	.stop = ast_rtp_stop,
+ 	.qos = ast_rtp_qos_set,
+ 	.sendcng = ast_rtp_sendcng,
++	.cas_set = ast_rtp_cas_set,
+ #ifdef HAVE_PJPROJECT
+ 	.ice = &ast_rtp_ice,
+ #endif
+@@ -4404,6 +4445,7 @@ static int ast_rtp_new(struct ast_rtp_instance *instance,
+ 	rtp->expectedrxseqno = -1;
+ 	rtp->expectedseqno = -1;
+ 	rtp->rxstart = -1;
++	rtp->cas.tx_abcd = CAS_RELAY_IDLE_ABCD; /* This is probably a sane default value for ABCD bits? */
+ 	rtp->sched = sched;
+ 	ast_sockaddr_copy(&rtp->bind_address, addr);
+ 	/* Transport creation operations can grab the RTP data from the instance, so set it */
+@@ -8190,6 +8232,7 @@ static struct ast_frame *ast_rtp_interpret(struct ast_rtp_instance *instance, st
+ 	payload = ast_rtp_codecs_get_payload(ast_rtp_instance_get_codecs(instance), payloadtype);
+ 	if (!payload) {
+ 		/* Unknown payload type. */
++		ast_log(LOG_WARNING, "Unknown payload type %d\n", payloadtype);
+ 		return AST_LIST_FIRST(&frames) ? AST_LIST_FIRST(&frames) : &ast_null_frame;
+ 	}
+ 
+@@ -8473,6 +8516,179 @@ static int should_drop_packets(struct ast_sockaddr *addr)
+ 
+ #endif
+ 
++/*! \brief Reverse the 4 bits of a nibble, converting between Cisco ISR and DAHDI ABCD order */
++static unsigned char cas_relay_nibble_reverse(unsigned char n)
++{
++	return ((n & 0x1) << 3) | ((n & 0x2) << 1) | ((n & 0x4) >> 1) | ((n & 0x8) >> 3);
++}
++
++/*! \brief Shift the send history, filling new samples with the current ABCD bits */
++static void cas_relay_advance(struct ast_rtp *rtp, struct timeval now)
++{
++	int64_t samples = ast_tvdiff_ms(now, rtp->cas.tx_hist_time) / CAS_RELAY_SAMPLE_MS;
++
++	if (samples <= 0) {
++		return;
++	}
++
++	if (samples >= CAS_RELAY_HISTORY_SAMPLES) {
++		memset(rtp->cas.tx_hist, rtp->cas.tx_abcd, sizeof(rtp->cas.tx_hist));
++		rtp->cas.tx_hist_time = now;
++		return;
++	}
++
++	memmove(rtp->cas.tx_hist, rtp->cas.tx_hist + samples, CAS_RELAY_HISTORY_SAMPLES - samples);
++	memset(rtp->cas.tx_hist + CAS_RELAY_HISTORY_SAMPLES - samples, rtp->cas.tx_abcd, samples);
++
++	rtp->cas.tx_hist_time = ast_tvadd(rtp->cas.tx_hist_time, ast_tv(0, samples * CAS_RELAY_SAMPLE_MS * 1000));
++}
++
++/*! * \brief Send one Cisco CAS relay packet with the current counter and history */
++static void cas_relay_send(struct ast_rtp_instance *instance, struct ast_rtp *rtp, struct ast_sockaddr *remote_address)
++{
++	unsigned char buf[12 + CAS_RELAY_PAYLOAD_LEN];
++	unsigned int *rtpheader = (unsigned int *) buf;
++	int mark = rtp->cas.sent_any ? 1 : 0;
++	int ice = 0;
++	int res;
++	int i;
++
++	cas_relay_advance(rtp, ast_tvnow());
++
++	/* Sequence number and timestamp are 0, matching what a Cisco ISR sends */
++	rtpheader[0] = htonl((2 << 30) | (mark << 23) | (cas_relay_pt << 16));
++	rtpheader[1] = 0;
++	rtpheader[2] = htonl(rtp->ssrc);
++	buf[12] = rtp->cas.tx_counter;
++	/* Two samples per byte, oldest byte first, newest sample in the high nibble */
++	for (i = 0; i < CAS_RELAY_PAYLOAD_LEN - 1; i++) {
++		buf[13 + i] = (cas_relay_nibble_reverse(rtp->cas.tx_hist[i * 2 + 1] & 0xf) << 4) | cas_relay_nibble_reverse(rtp->cas.tx_hist[i * 2] & 0xf);
++	}
++
++	res = rtp_sendto(instance, buf, sizeof(buf), 0, remote_address, &ice);
++	if (res < 0) {
++		ast_log(LOG_ERROR, "RTP CAS relay transmission error to %s: %s\n", ast_sockaddr_stringify(remote_address), strerror(errno));
++	}
++	if (rtp_debug_test_addr(remote_address)) {
++		ast_verbose("Sent RTP CAS relay packet to %s%s (type %-2.2d, counter 0x%02x, ABCD 0x%x)\n",
++			ast_sockaddr_stringify(remote_address), ice ? " (via ICE)" : "",
++			cas_relay_pt, rtp->cas.tx_counter, rtp->cas.tx_abcd);
++	}
++
++	rtp->cas.sent_any = 1;
++	rtp->cas.last_tx = ast_tvnow();
++}
++
++/*! \brief Called for each media packet received from the remote, which arrive every ~20 ms */
++static void cas_relay_tick(struct ast_rtp_instance *instance, struct ast_rtp *rtp,
++	struct ast_sockaddr *remote_address)
++{
++	int64_t elapsed = ast_tvdiff_ms(ast_tvnow(), rtp->cas.last_tx);
++
++	if (rtp->cas.burst_remaining > 0) {
++		if (elapsed < CAS_RELAY_BURST_INTERVAL_MS * 3 / 4) {
++			return; /* Not enough time yet since the last one was sent */
++		}
++		rtp->cas.tx_counter = (rtp->cas.tx_counter % 0x7f) + 1; /* Counter is in low 7 bits, top bit is a status flag */
++		rtp->cas.burst_remaining--;
++		cas_relay_send(instance, rtp, remote_address);
++	} else if (elapsed >= CAS_RELAY_REFRESH_MS) {
++		/* Repeat the last packet */
++		cas_relay_send(instance, rtp, remote_address);
++	}
++}
++
++static struct ast_frame *cas_relay_frame(struct ast_rtp *rtp)
++{
++	rtp->f.frametype = AST_FRAME_CONTROL;
++	rtp->f.subclass.integer = AST_CONTROL_CAS_ABCD;
++	rtp->f.data.ptr = &rtp->cas.rx_abcd;
++	rtp->f.datalen = sizeof(rtp->cas.rx_abcd);
++	rtp->f.offset = 0;
++	rtp->f.samples = 0;
++	rtp->f.mallocd = 0;
++	rtp->f.src = "RTP";
++	rtp->f.delivery.tv_sec = 0;
++	rtp->f.delivery.tv_usec = 0;
++	ast_clear_flag(&rtp->f, AST_FRFLAG_HAS_TIMING_INFO | AST_FRFLAG_HAS_SEQUENCE_NUMBER); /* The CAS RTP frames all have seqno of 0 */
++	rtp->f.stream_num = rtp->stream_num;
++	AST_LIST_NEXT(&rtp->f, frame_list) = NULL;
++	return &rtp->f;
++}
++
++static struct ast_frame *cas_relay_receive(struct ast_rtp_instance *instance, struct ast_rtp *rtp,
++	const unsigned char *payload, int len, struct ast_sockaddr *remote_address)
++{
++	int abcd;
++	int changed = 0;
++
++	if (len < CAS_RELAY_PAYLOAD_LEN) {
++		ast_log(LOG_WARNING, "Received CAS relay payload length %d too short (< %d)\n", len, CAS_RELAY_PAYLOAD_LEN);
++		return &ast_null_frame;
++	}
++
++	/* The newest 2 ms sample is the high nibble of the last history byte */
++	abcd = cas_relay_nibble_reverse(payload[CAS_RELAY_PAYLOAD_LEN - 1] >> 4);
++
++	/* Log only the first packet, an ABCD bit change, or a change in the counter's top bit, otherwise it's not significant */
++	if (!rtp->cas.active || abcd != rtp->cas.rx_abcd
++		|| (payload[0] & 0x80) != (rtp->cas.rx_counter & 0x80)) {
++		ast_debug(1, "RTP CAS relay from %s: ABCD %d%d%d%d, counter 0x%02x%s\n",
++			ast_sockaddr_stringify(remote_address),
++			!!(abcd & 0x8), !!(abcd & 0x4), !!(abcd & 0x2), !!(abcd & 0x1), payload[0],
++			(payload[0] & 0x80) ? " (remote flags our CAS as missing)" : "");
++		changed = !rtp->cas.active || abcd != rtp->cas.rx_abcd;
++	}
++
++	/* Note that, at the time being, we only keep track of the latest ABCD value received.
++	 * It seems possible that keeping a buffer of the latest values (as we do for sending)
++	 * might make it possibly to better handle jitter over the network,
++	 * but I have not tested that and it would be complicated to get right.
++	 * Dial-pulsing reliability would probably be the most direct use case for this. */
++	rtp->cas.rx_counter = payload[0];
++	rtp->cas.rx_abcd = abcd;
++
++	if (!rtp->cas.active) {
++		/* Start with the bits set so far (CAS_RELAY_IDLE_ABCD unless ast_rtp_cas_set() was called) */
++		rtp->cas.active = 1;
++		rtp->cas.tx_counter = 1;
++		memset(rtp->cas.tx_hist, rtp->cas.tx_abcd, sizeof(rtp->cas.tx_hist));
++		rtp->cas.tx_hist_time = ast_tvnow();
++		rtp->cas.burst_remaining = CAS_RELAY_BURST_PACKETS - 1;
++		cas_relay_send(instance, rtp, remote_address);
++	}
++	return changed ? cas_relay_frame(rtp) : &ast_null_frame;
++}
++
++/*! \pre instance is locked */
++static int ast_rtp_cas_set(struct ast_rtp_instance *instance, int abcd)
++{
++	struct ast_rtp *rtp = ast_rtp_instance_get_data(instance);
++
++	if (cas_relay_pt < 0) {
++		ast_log(LOG_ERROR, "Can't relay ABCD bits on this RTP stream, no CAS relay payload type has been set!\n");
++		return -1;
++	}
++
++	abcd &= 0xf;
++	if (abcd == rtp->cas.tx_abcd) {
++		/* No change since the last one... abort.
++		 * (Unlikely, because DAHDI_EVENT_BITSCHANGED is only fired when there's a change anyways.) */
++		return 0;
++	}
++
++	/* Set the new value */
++	if (rtp->cas.active) {
++		/* Samples up to now keep the old bits; the change starts here */
++		cas_relay_advance(rtp, ast_tvnow());
++		/* Whenever a change occurs, send a burst of RTP packets, in case some of them get dropped. */
++		rtp->cas.burst_remaining = CAS_RELAY_BURST_PACKETS;
++	}
++	rtp->cas.tx_abcd = abcd;
++
++	return 0;
++}
++
+ /*! \pre instance is locked */
+ static struct ast_frame *ast_rtp_read(struct ast_rtp_instance *instance, int rtcp)
+ {
+@@ -8594,6 +8810,28 @@ static struct ast_frame *ast_rtp_read(struct ast_rtp_instance *instance, int rtc
+ 		child = NULL;
+ 	}
+ 
++	if (cas_relay_pt != -1 && !srtp && !ast_sockaddr_isnull(&remote_address) && !ast_sockaddr_cmp(&addr, &remote_address)) {
++		/* Payload type for Cisco CAS information (ABCD bits)
++		 * The seqno for these RTP packets is always 0, so we check here to avoid using seqno for anything. */
++		int payloadtype = (seqno & 0x7f0000) >> 16;
++		/*! \todo Support SRTP? */
++		if (payloadtype == cas_relay_pt) {
++			int cas_hdrlen = 12 + 4 * ((seqno >> 24) & 0x0f);
++			if ((seqno & (1 << 28)) && res >= cas_hdrlen + 4) {
++				/* Skip the header extension */
++				cas_hdrlen += 4 + 4 * (ntohl(*(unsigned int *) (read_area + cas_hdrlen)) & 0xffff);
++			}
++			if (res > cas_hdrlen) {
++				/* If ABCD bits change, indicate a CAS signaling bits change to the core */
++				return cas_relay_receive(instance, rtp, read_area + cas_hdrlen, res - cas_hdrlen, &remote_address);
++			}
++			return &ast_null_frame;
++		}
++		if (rtp->cas.active) {
++			cas_relay_tick(instance, rtp, &remote_address);
++		}
++	}
++
+ 	/* If strict RTP protection is enabled see if we need to learn the remote address or if we need to drop the packet */
+ 	switch (rtp->strict_rtp_state) {
+ 	case STRICT_RTP_LEARN:
+@@ -10116,6 +10354,11 @@ static char *handle_cli_rtp_settings(struct ast_cli_entry *e, int cmd, struct as
+ 	ast_cli(a->fd, "  Checksums:       %s\n", AST_CLI_YESNO(nochecksums == 0));
+ #endif
+ 	ast_cli(a->fd, "  DTMF Timeout:    %d\n", dtmftimeout);
++	if (cas_relay_pt != -1) {
++		ast_cli(a->fd, "  CAS Relay PT:    %d\n", cas_relay_pt);
++	} else {
++		ast_cli(a->fd, "  CAS Relay PT:    Disabled\n");
++	}
+ 	ast_cli(a->fd, "  Strict RTP:      %s\n", AST_CLI_YESNO(strictrtp));
+ 
+ 	if (strictrtp) {
+@@ -10490,6 +10733,13 @@ static int rtp_reload(int reload, int by_external_config)
+ 			ast_log(LOG_WARNING, "Disabling RTP checksums is not supported on this operating system!\n");
+ #endif
+ 	}
++	if ((s = ast_variable_retrieve(cfg, "general", "cas_relay_pt"))) {
++		cas_relay_pt = atoi(s);
++		if (cas_relay_pt < 96 || cas_relay_pt > 127) {
++			ast_log(LOG_WARNING, "CAS relay payload type '%s' must be a dynamic payload type (96-127), disabling\n", s);
++			cas_relay_pt = -1;
++		}
++	}
+ 	if ((s = ast_variable_retrieve(cfg, "general", "dtmftimeout"))) {
+ 		dtmftimeout = atoi(s);
+ 		if ((dtmftimeout < 0) || (dtmftimeout > 64000)) {

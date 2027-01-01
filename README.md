@@ -24,6 +24,7 @@ PhreakScript installs:
       - Class 4 and Class 5 coin trunk support
 	  - Support for sending/receiving R2 signaling tones
    - Analog enhancements
+      - Support for Cisco "connection trunks"
       - Real time dial pulsing support
       - "Hearpulsing" patches (courtesy of Connections Museum)
       - Revertive pulse signaling support (courtesy of Connections Museum)

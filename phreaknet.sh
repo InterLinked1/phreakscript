@@ -3139,6 +3139,9 @@ phreak_patches() {
 		git_patch "ast_rtoutpulsing2.diff" # chan_dahdi: add rtoutpulsing
 	fi
 
+	# Support for Cisco connection trunks
+	git_patch "cas_relay.diff"
+
 	# Out of tree patches
 	git_patch "app_confbridge_Fix_bridge_shutdown_race_condition.patch" # app_confbridge: Fix bridge shutdown race condition
 	git_patch "blueboxing.diff" # dsp: make blue boxing easier
