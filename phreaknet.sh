@@ -2856,6 +2856,8 @@ get_sccp_source() {
 			github_apply_pr "chan-sccp/chan-sccp" "611" # Remove macros, or it won't even compile
 		fi
 		github_apply_pr "chan-sccp/chan-sccp" "626" # Fix compilation with AST_DEV_MODE and DEBUG_FD_LEAKS
+		github_apply_pr "chan-sccp/chan-sccp" "634" # Explicitly register static RTP payload mappings
+		github_apply_pr "chan-sccp/chan-sccp" "636" # Avoid assertion caused by unnecessary channel name set
 	fi
 }
 
@@ -3089,6 +3091,7 @@ phreak_patches() {
 	asterisk_pr_if 2162 240100 230700 221300 202300 # Fix build of bundled libpjsip with OpenSSL 4.x
 	asterisk_pr_if 2307 240100 230700 221300 202300 # OpenSSL 4.x updates
 	asterisk_pr_if 2371 240100 230700 221300 202300 # res_stir_shaken: Compilation fix for OpenSSL 4.1
+	asterisk_pr_if 2401 240100 230700 221300 202300 # chan_ooh323: Explicitly register static RTP payload mappings. (also a pre-req fix for chan_sccp)
 
 	## Unmerged patches: remove or switch to asterisk_pr_if once merged (hopefully soon)
 	asterisk_pr_unconditional 1504 # func_channel: Allow manually changing audio format during a call
