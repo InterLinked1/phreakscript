@@ -2413,9 +2413,11 @@ get_dahtool_source() {
 		# Connections Museum patches
 		if [ "$HEARPULSING" = "1" ]; then
 			git_patch "hearpulsing-dahtool.patch"
+			git_patch "hearpulsing-dahtool_conf.diff"
 		fi
 		if [ "$REVERTIVE_PULSING" = "1" ]; then
 			git_patch "rp_dahtool.diff"
+			git_patch "rp_dahtool_conf.diff"
 		fi
 	fi
 }

@@ -1,0 +1,14 @@
+diff --git a/system.conf.sample b/system.conf.sample
+index f5f1e18..38cb9b9 100644
+--- a/system.conf.sample
++++ b/system.conf.sample
+@@ -324,3 +324,8 @@ defaultzone=us
+ # And change channel 2 to use the kb1 echo canceller.
+ #echocanceller=kb1,2
+ #
++# Hearpulsing
++# +++++++++++
++# By default, the audio of channels being dialed is dropped. You can set
++# this to enable early-audio cut through on analog channels.
++#hearpulsing=1-10
+\ No newline at end of file

@@ -1,0 +1,16 @@
+diff --git a/system.conf.sample b/system.conf.sample
+index f5f1e18..82de84a 100644
+--- a/system.conf.sample
++++ b/system.conf.sample
+@@ -112,6 +112,11 @@
+ # fxoks:: 
+ #   Channel(s) are signalled using FXO Koolstart protocol.
+ #
++# rpo::
++#   Channel(s) are signalled using Revertive Pulse Originating.
++# rpt::
++#   Channel(s) are signalled using Revertive Pulse Terminating.
++#
+ # unused:: 
+ #   No signalling is performed, each channel in the list remains idle
+ # clear::
